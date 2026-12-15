@@ -47,7 +47,10 @@ final class PosterImageLoader {
             return cached
         }
 
-        let data = await disk.data(for: url) ?? download(url)
+        var data = await disk.data(for: url)
+        if data == nil {
+            data = await download(url)
+        }
         guard let data, let decoded = UIImage(data: data) else { return nil }
         memory.setObject(decoded, forKey: key, cost: Self.cost(of: decoded))
         return decoded
