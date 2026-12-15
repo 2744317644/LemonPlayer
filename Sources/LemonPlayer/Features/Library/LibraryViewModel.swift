@@ -190,7 +190,7 @@ final class LibraryViewModel {
             let subjects: [BangumiSubject]
             do {
                 subjects = try await client.searchSubjects(keyword: keyword, limit: 5)
-            } catch BangumiError.requestFailed(let statusCode, _) where statusCode == 429 {
+            } catch BangumiError.requestFailed(let statusCode) where statusCode == 429 {
                 // 被 Bangumi 限流：直接返回但不写缓存，避免"没匹配到"被缓存 7 天
                 return nil
             } catch is CancellationError {
