@@ -222,4 +222,4 @@
 
 | 2026-12-15 | UX | **界面与体验打磨（借鉴 Infuse / VidHub / Files）**：登录页增加 App 图标品牌区、二维码卡片与过期遮罩、120 秒有效期倒计时（`LoginViewModel.codeExpiresAt`）；媒体库改为大标题 + 分区标题，海报卡片加阴影与按压缩放，无海报时按标题首字生成渐变占位，继续观看卡片显示剩余时间，扫描改为确定性进度条（`LibraryViewModel.scanProgress`）；网盘列表改为圆角着色文件图标 + 「格式 · 大小 · 时间」元信息，新增右滑下载；下载页增加文件图标、状态圆点与图标化操作按钮；设置页存储/关于分区加图标。UI 测试依赖的文案（登录标题、扫码提示、两个登录按钮）保持不变 | `Features/Login/**`、`Features/Library/**`、`Features/Browse/**`、`Features/Downloads/**`、`Features/Settings/**`、`Common/{AppIcon,FileIconView,PosterPlaceholder,PressScaleButtonStyle}.swift` | ✅ CI 模拟器构建通过 |
 
-| 2026-12-15 | 发布 | 推送 main 并修复 CI 编译错误（`PosterImage` 中 `??` 右侧不能放 async 调用）；提交人改为 GitHub 账号；版本升 **2.1.0（build 20）**，打 tag `v2.1.0` 触发 release 工作流 | Release `v2.1.0` | 🟡 构建中 |
+| 2026-12-15 | 发布 | 推送 main 并修复 CI 编译错误（`PosterImage` 中 `??` 右侧不能放 async 调用）；提交人改为 GitHub 账号；版本升 **2.1.0（build 20）**，打 tag `v2.1.0` 触发 release 工作流 | Release `v2.1.0`（IPA 17,649,849 B + SHA256，CI 全绿） | ✅ |
