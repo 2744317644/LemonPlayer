@@ -228,7 +228,10 @@ private struct PlayerContent: View {
         .onChange(of: scenePhase) { _, phase in
             // 退到后台自动暂停；回前台保持横屏（否则从桌面返回会变竖屏）
             if phase == .background {
-                model.pauseForBackground()
+                // 画中画播放中退到后台不能暂停
+                if !model.isPiPActive {
+                    model.pauseForBackground()
+                }
             } else if phase == .active {
                 OrientationManager.lock(to: .landscape)
             }
@@ -394,7 +397,7 @@ private struct PlayerContent: View {
 
     @ViewBuilder
     private var subtitleOverlay: some View {
-        if model.isOverlaySubtitleActive, !model.activeSubtitleLines.isEmpty {
+        if !model.activeSubtitleLines.isEmpty {
             VStack {
                 Spacer()
                 SubtitleOverlayView(lines: model.activeSubtitleLines, style: model.subtitleStyle)

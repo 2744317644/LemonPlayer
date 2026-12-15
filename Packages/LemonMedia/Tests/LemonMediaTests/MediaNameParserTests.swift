@@ -17,6 +17,12 @@ final class MediaNameParserTests: XCTestCase {
         XCTAssertEqual(parsed.resolution, "1080p")
     }
 
+    /// 方括号里的四位数年份不是集数。
+    func testYearInBracketsIsNotEpisode() {
+        XCTAssertNil(MediaNameParser.parse("[Group][Movie][2019][1080p].mkv").episode)
+        XCTAssertEqual(MediaNameParser.parse("[Group][Title][2019][03][1080p].mkv").episode, 3)
+    }
+
     func testChineseSeasonAndEpisode() {
         let parsed = MediaNameParser.parse("进击的巨人 第二季 第05话 [1080p].mkv")
         XCTAssertEqual(parsed.season, 2)

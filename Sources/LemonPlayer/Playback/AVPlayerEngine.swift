@@ -82,7 +82,12 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
     }
 
     func play() {
+        let wanted = rate
         player.play()
+        // AVPlayer.play() 会把速率重置为 1x：恢复用户设置的倍速
+        if wanted > 0, wanted != 1 {
+            player.rate = wanted
+        }
         state = .playing
     }
 

@@ -110,6 +110,11 @@ public struct GuangyaFileService: Sendable {
                         sortType: 0,
                         accessToken: accessToken
                     )
+                } catch let error as GuangyaError where error.isAuthFailure {
+                    // token 失效必须上抛：吞掉会让空结果覆盖已有媒体库，也跳过了自动刷新重试
+                    throw error
+                } catch is CancellationError {
+                    throw CancellationError()
                 } catch {
                     break
                 }

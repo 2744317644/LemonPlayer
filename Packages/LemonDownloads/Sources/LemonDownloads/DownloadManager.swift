@@ -28,6 +28,12 @@ final class DownloadSessionDelegate: NSObject, URLSessionDownloadDelegate, @unch
 
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         guard let id = downloadTask.taskDescription else { return }
+        // 过期直链/CDN 错误会把错误页当作"下载完成"送回来，这里直接判失败
+        if let http = downloadTask.response as? HTTPURLResponse, !(200...299).contains(http.statusCode) {
+            let manager = self.manager
+            Task { await manager?.handleError(id: id, message: "HTTP \(http.statusCode)", resumeData: nil) }
+            return
+        }
         let incoming = FileManager.default.temporaryDirectory
             .appendingPathComponent("lemon-download-\(UUID().uuidString)")
         try? FileManager.default.moveItem(at: location, to: incoming)
@@ -106,6 +112,30 @@ public actor DownloadManager {
         self.records = restoredRecords
         self.resumeData = restoredResumeData
         self.delegate.manager = self
+        Task { await self.reattachLiveTasks() }
+    }
+
+    /// 被系统终止后重新启动时，后台会话里仍在跑的下载任务需要重新接管，
+    /// 否则暂停/取消都作用不到真实任务上，进度条却还在走。
+    private func reattachLiveTasks() async {
+        let live: [URLSessionTask] = await withCheckedContinuation { continuation in
+            session.getAllTasks { continuation.resume(returning: $0) }
+        }
+        guard !live.isEmpty else { return }
+        var changed = false
+        for task in live {
+            guard let id = task.taskDescription, let downloadTask = task as? URLSessionDownloadTask else { continue }
+            tasks[id] = downloadTask
+            if var record = records[id], record.state != .downloading {
+                record.state = .downloading
+                record.errorMessage = nil
+                record.updatedAt = Date()
+                records[id] = record
+                changed = true
+            }
+        }
+        if changed { persist() }
+        emit()
     }
 
     // MARK: - 查询
@@ -213,6 +243,7 @@ public actor DownloadManager {
             errorMessage: nil
         )
         records[fileID] = record
+        persist()
 
         let request = makeRequest(url: url, headers: headers)
         let task = session.downloadTask(with: request)
@@ -277,6 +308,7 @@ public actor DownloadManager {
             try? FileManager.default.removeItem(atPath: path)
         }
         records[id] = nil
+        persist()
         emit()
     }
 
@@ -292,7 +324,11 @@ public actor DownloadManager {
     }
 
     func handleFinish(id: String, temporaryURL: URL) {
-        cancelledIDs.remove(id)
+        // 取消与完成同时到达时以用户意图为准：丢弃文件，保持 cancelled
+        if cancelledIDs.remove(id) != nil {
+            try? FileManager.default.removeItem(at: temporaryURL)
+            return
+        }
         guard var record = records[id] else { return }
         let destination = store.downloadsDirectory
             .appendingPathComponent("\(id)-\(safeName(record.fileName))")
@@ -301,7 +337,11 @@ public actor DownloadManager {
             try FileManager.default.moveItem(at: temporaryURL, to: destination)
             record.localPath = destination.path
             record.state = .completed
-            record.downloadedBytes = record.totalBytes
+            // 服务端可能没有返回 Content-Length：以落盘文件大小为准，避免容量统计为 0
+            let attributes = try? FileManager.default.attributesOfItem(atPath: destination.path)
+            let fileSize = (attributes?[.size] as? NSNumber)?.int64Value ?? record.totalBytes
+            record.totalBytes = fileSize
+            record.downloadedBytes = fileSize
             record.updatedAt = Date()
             records[id] = record
             resumeData[id] = nil
@@ -350,6 +390,9 @@ public actor DownloadManager {
 
     private func updateState(id: String, to state: DownloadState) {
         guard var record = records[id] else { return }
+        if state == .downloading || state == .queued {
+            record.errorMessage = nil
+        }
         record.state = state
         record.updatedAt = Date()
         records[id] = record

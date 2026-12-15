@@ -118,20 +118,20 @@ final class VLCKitEngine: NSObject, PlaybackEngine {
         player.addPlaybackSlave(url, type: .subtitle, enforce: true)
         externalSubtitleURLs.append(url)
         refreshTracks()
+        // 部分容器不会自动选中外部字幕轨：切到 VLC 报告的最后一条字幕轨（刚挂上的）
+        selectLatestSubtitleTrack()
+        // VLC 异步解析字幕文件，稍后再选一次
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(350))
+            self?.refreshTracks()
+            self?.selectLatestSubtitleTrack()
+        }
+    }
 
-        // 部分容器不会自动选中外部字幕轨，显式切到最后一个（刚挂上的）字幕轨
-        if let track = subtitleTracksValue.last {
-            player.currentVideoSubTitleIndex = track.id
-        } else {
-            // VLC 异步解析字幕文件，稍后重试一次选轨
-            Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .milliseconds(350))
-                guard let self else { return }
-                self.refreshTracks()
-                if let track = self.subtitleTracksValue.last {
-                    self.player.currentVideoSubTitleIndex = track.id
-                }
-            }
+    private func selectLatestSubtitleTrack() {
+        let indexes = player.videoSubTitlesIndexes ?? []
+        if let last = indexes.last, let index = (last as? NSNumber)?.int32Value, index >= 0 {
+            player.currentVideoSubTitleIndex = index
         }
     }
 
@@ -144,9 +144,12 @@ final class VLCKitEngine: NSObject, PlaybackEngine {
     // MARK: - 轨道
 
     private func refreshTracks() {
-        audioTracksValue = player.audioTrackIndexes.compactMap { number in
-            guard let index = (number as? NSNumber)?.int32Value else { return nil }
-            return PlaybackTrack(id: index, name: "音轨 \(index)", language: nil, kind: .audio)
+        let audioIndexes = player.audioTrackIndexes ?? []
+        let audioNames = (player.audioTrackNames ?? []) as? [String] ?? []
+        // VLC 音轨 0 = 关闭，不作为可选音轨展示；名称取 VLC 给出的语言/标题
+        audioTracksValue = zip(audioIndexes, audioNames).compactMap { number, name in
+            guard let index = (number as? NSNumber)?.int32Value, index > 0 else { return nil }
+            return PlaybackTrack(id: index, name: name.isEmpty ? "音轨 \(index)" : name, language: nil, kind: .audio)
         }
         subtitleTracksValue = player.videoSubTitlesIndexes.compactMap { number in
             guard let index = (number as? NSNumber)?.int32Value else { return nil }

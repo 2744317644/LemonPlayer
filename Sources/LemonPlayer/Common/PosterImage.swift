@@ -8,6 +8,7 @@ struct PosterImage<Placeholder: View>: View {
     @ViewBuilder let placeholder: () -> Placeholder
 
     @State private var image: UIImage?
+    @State private var loadedURL: URL?
 
     var body: some View {
         Group {
@@ -22,9 +23,22 @@ struct PosterImage<Placeholder: View>: View {
         }
         .animation(.easeOut(duration: 0.2), value: image == nil)
         .task(id: url) {
-            image = nil
-            guard let url else { return }
-            image = await PosterImageLoader.shared.image(for: url)
+            guard let url else {
+                image = nil
+                loadedURL = nil
+                return
+            }
+            if loadedURL != url {
+                // 内存缓存命中时同步赋值，避免每次出现都先闪一下占位图
+                image = PosterImageLoader.shared.cachedImage(for: url)
+                loadedURL = url
+            }
+            if image == nil {
+                let loaded = await PosterImageLoader.shared.image(for: url)
+                if loadedURL == url {
+                    image = loaded
+                }
+            }
         }
     }
 }
@@ -36,24 +50,45 @@ final class PosterImageLoader {
 
     private let disk = PosterCache()
     private let memory = NSCache<NSString, UIImage>()
+    /// 同一 URL 的并发加载合并为一个任务
+    private var inFlight: [URL: Task<UIImage?, Never>] = [:]
 
     private init() {
         memory.totalCostLimit = 64 * 1024 * 1024
     }
 
+    func cachedImage(for url: URL) -> UIImage? {
+        memory.object(forKey: url.absoluteString as NSString)
+    }
+
     func image(for url: URL) async -> UIImage? {
-        let key = url.absoluteString as NSString
-        if let cached = memory.object(forKey: key) {
+        if let cached = cachedImage(for: url) {
             return cached
         }
-
-        var data = await disk.data(for: url)
-        if data == nil {
-            data = await download(url)
+        if let running = inFlight[url] {
+            return await running.value
         }
-        guard let data, let decoded = UIImage(data: data) else { return nil }
-        memory.setObject(decoded, forKey: key, cost: Self.cost(of: decoded))
-        return decoded
+
+        // 用非结构化 Task 执行加载：视图消失只会取消等待，下载本身继续并写入缓存，
+        // 列表来回滚动时不会反复重新下载
+        let task = Task { () -> UIImage? in
+            var data = await disk.data(for: url)
+            if data == nil {
+                data = await download(url)
+            }
+            guard let data else { return nil }
+            return UIImage(data: data)
+        }
+        inFlight[url] = task
+
+        let loaded = await task.value
+        if inFlight[url] == task {
+            inFlight[url] = nil
+        }
+        if let loaded {
+            memory.setObject(loaded, forKey: url.absoluteString as NSString, cost: Self.cost(of: loaded))
+        }
+        return loaded
     }
 
     func cacheBytes() async -> Int64 {

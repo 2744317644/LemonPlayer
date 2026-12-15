@@ -113,8 +113,11 @@ public enum MediaNameParser {
         if let match = name.firstMatch(of: /第\s?(\d{1,4})\s?[话話集]/) {
             return Int(match.1)
         }
-        if let match = name.firstMatch(of: /\[(\d{1,4})(?:v\d)?\]/) {
-            return Int(match.1)
+        // [01] / [02v2]；[2019] 这类年份方括号不算集数
+        for match in name.matches(of: /\[(\d{1,4})(?:v\d)?\]/) {
+            if let value = Int(match.1), !(1900...2100).contains(value) {
+                return value
+            }
         }
         if let match = lower.firstMatch(of: /[ ._-]e(?:p)?[ ._-]?(\d{1,4})(?:[^0-9]|$)/) {
             return Int(match.1)

@@ -46,10 +46,9 @@ final class DownloadsViewModel {
         Task { await manager.remove(id: record.id) }
     }
 
-    func remove(at offsets: IndexSet) {
-        let targets = offsets.map { records[$0] }
-        for record in targets {
-            Task { await manager.remove(id: record.id) }
+    func remove(ids: [String]) {
+        for id in ids {
+            Task { await manager.remove(id: id) }
         }
     }
 

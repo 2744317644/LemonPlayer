@@ -32,13 +32,20 @@ final class LoginViewModel {
     private let auth: GuangyaAuthClient
     private let onAuthorized: @MainActor (TokenBundle) async -> Void
     private var autoRefreshCount = 0
+    /// 每次申请新二维码递增；旧二维码的轮询发现代号变化后自行退出
+    @ObservationIgnored private var pollGeneration = 0
 
     init(auth: GuangyaAuthClient, onAuthorized: @escaping @MainActor (TokenBundle) async -> Void) {
         self.auth = auth
         self.onAuthorized = onAuthorized
     }
 
-    func start() async {
+    func start(manual: Bool = true) async {
+        if manual {
+            autoRefreshCount = 0
+        }
+        pollGeneration += 1
+        let generation = pollGeneration
         phase = .loading
         qrImage = nil
         codeExpiresAt = nil
@@ -50,7 +57,7 @@ final class LoginViewModel {
             codeExpiresAt = Date().addingTimeInterval(TimeInterval(code.expiresIn))
             phase = .waiting(code)
             Task { await DiagnosticsCenter.shared.log(.info, "auth", "设备码已获取，有效期 \(code.expiresIn)s，轮询间隔 \(code.interval)s") }
-            await poll(code)
+            await poll(code, generation: generation)
         } catch is CancellationError {
             return
         } catch {
@@ -72,7 +79,7 @@ final class LoginViewModel {
         }
     }
 
-    private func poll(_ code: DeviceCode) async {
+    private func poll(_ code: DeviceCode, generation: Int) async {
         let deadline = Date().addingTimeInterval(TimeInterval(code.expiresIn))
         let baseInterval = max(Double(code.interval), 2)
         var interval = baseInterval
@@ -84,7 +91,7 @@ final class LoginViewModel {
             } catch {
                 return // 视图消失
             }
-            if Task.isCancelled { return }
+            if Task.isCancelled || generation != pollGeneration { return }
 
             do {
                 pollCount += 1
@@ -100,7 +107,7 @@ final class LoginViewModel {
                     return
                 case .expired:
                     Task { await DiagnosticsCenter.shared.log(.warning, "auth", "设备码已过期，自动换新码") }
-                    await refreshCode()
+                    await refreshCode(generation: generation)
                     return
                 case .failed(let message):
                     consecutiveFailures += 1
@@ -127,16 +134,18 @@ final class LoginViewModel {
             }
         }
 
-        await refreshCode()
+        await refreshCode(generation: generation)
     }
 
-    private func refreshCode() async {
+    private func refreshCode(generation: Int) async {
+        // 用户已手动刷新二维码：这次自动换码作废
+        guard generation == pollGeneration else { return }
         guard autoRefreshCount < 3 else {
             phase = .expired
             return
         }
         autoRefreshCount += 1
-        await start()
+        await start(manual: false)
     }
 
     private static func describe(_ error: Error) -> String {

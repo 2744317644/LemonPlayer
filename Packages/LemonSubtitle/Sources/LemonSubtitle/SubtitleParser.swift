@@ -47,8 +47,9 @@ public enum SubtitleParser {
         func flush() {
             if let start = currentStart, let end = currentEnd, end > start {
                 let body = buffer.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-                if !body.isEmpty {
-                    cues.append(SubtitleCue(id: index, start: start, end: end, text: body))
+                let plain = stripMarkup(body)
+                if !plain.isEmpty {
+                    cues.append(SubtitleCue(id: index, start: start, end: end, text: plain))
                     index += 1
                 }
             }
@@ -72,7 +73,13 @@ public enum SubtitleParser {
             }
         }
         flush()
-        return cues
+        // 时间轴二分查找要求按开始时间有序（文件可能乱序）
+        return cues.sorted { $0.start < $1.start }
+    }
+
+    /// 去掉 SRT/VTT 的 `<i>`、`<font ...>` 等标签和 `{...}` 覆盖标签，保留纯文本。
+    static func stripMarkup(_ text: String) -> String {
+        stripASSTags(text.replacingOccurrences(of: #"<[^>]*>"#, with: "", options: .regularExpression))
     }
 
     /// 支持 `hh:mm:ss,mmm`、`hh:mm:ss.mmm`、`mm:ss.mmm`，并忽略 VTT 时间戳后的设置。
@@ -132,7 +139,7 @@ public enum SubtitleParser {
                 index += 1
             }
         }
-        return cues
+        return cues.sorted { $0.start < $1.start }
     }
 
     static func parseASSTimestamp(_ raw: String) -> TimeInterval? {

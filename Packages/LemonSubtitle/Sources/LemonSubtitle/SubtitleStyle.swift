@@ -50,7 +50,8 @@ public enum SubtitleTimeline {
 
         var result: [SubtitleCue] = []
         var index = candidate
-        while index >= 0, cues[candidate].start - cues[index].start < 10 {
+        // 回扫窗口取大一些：长字幕（如歌词/说明）可能跨越多条后续字幕
+        while index >= 0, cues[candidate].start - cues[index].start < 600 {
             let cue = cues[index]
             if time >= cue.start, time < cue.end {
                 result.append(cue)

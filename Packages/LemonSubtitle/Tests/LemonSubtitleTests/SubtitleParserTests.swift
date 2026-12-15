@@ -20,7 +20,7 @@ final class SubtitleParserTests: XCTestCase {
         XCTAssertEqual(document.cues[0].start, 1.0, accuracy: 0.001)
         XCTAssertEqual(document.cues[0].end, 3.5, accuracy: 0.001)
         XCTAssertEqual(document.cues[0].text, "第一行字幕\n第二行")
-        XCTAssertEqual(document.cues[1].text, "Hello <i>world</i>")
+        XCTAssertEqual(document.cues[1].text, "Hello world")
     }
 
     func testSRTTolerantWithoutIndexesAndWithDotMilliseconds() throws {

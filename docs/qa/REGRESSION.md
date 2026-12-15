@@ -1,13 +1,13 @@
 # 回归清单（v2.0.0）
 
 > 每轮迭代结束 / 发版前执行；结果记录到 `docs/PROGRESS.md`。
-> 当前版本：**v2.1.1**（v2.1.0 + 播放器面板不再撑大视频层）
+> 当前版本：**v2.1.2**（全盘审查修复，见 docs/qa/CODE_REVIEW.md）
 
 ## 一、自动化（CI，已通过）
 
 | 编号 | 项目 | 命令 / 工作流 | 通过标准 | 最近结果 |
 |---|---|---|---|---|
-| A-01 | 包内单测（7 包 / 137 用例，1 skipped） | `scripts/wsl-test.sh` 或 CI `Package tests (Linux Swift 6.0)` | 全绿 | ✅ 2026-12-15 |
+| A-01 | 包内单测（7 包 / 141 用例，1 skipped） | `scripts/wsl-test.sh` 或 CI `Package tests (Linux Swift 6.0)` | 全绿 | ✅ 2026-12-15 |
 | A-02 | 模拟器构建（unsigned） | CI `build.yml` → Build for simulator | 成功 | ✅ 每次 push 绿 |
 | A-03 | 未签名 IPA | CI `build.yml` → Archive + Payload zip | 产出 `LemonPlayer-unsigned.ipa` | ✅ 17.58MB（v1.8.0） |
 | A-04 | Release 发布 | tag `v*` → `release.yml` | Release 附 IPA + SHA256 | ✅ v1.2.0–v1.8.0 |
@@ -97,4 +97,5 @@
 | 2026-11-06 | v1.0.8 | 字幕设置按钮与更多面板同名导致 UI 测试歧义 | 已修（firstMatch + 顺序调整） |
 | 2026-11-07 | v1.1.0 | NCOP/NCED 被算正片、分集标题只有第 X 话 | 已修（文件级过滤 + Bangumi ep 映射） |
 | 2026-11-08 | v1.4.0 | RootView 条件视图挂 onAppear 编译失败 | 已修（包 Group） |
+| 2026-12-15 | v2.1.1 | 全盘审查发现：下载记录不落盘（App 被终止后丢失）、直链过期把错误页存成视频、断网/限流时刷新失败被登出、`[NC-Raws]` 番剧被媒体库排除、续播 seek 被丢弃、ASS 主字幕时副字幕不显示等 | 已修（v2.1.2，详见 CODE_REVIEW.md） |
 | 2026-12-15 | v2.1.0 | 播放页点击底部「字幕」按钮后整个画面（含视频）被放大 | 已修（字幕面板高于横屏可用高度，把 ZStack 撑大；v2.1.1 面板限高 + 内容放不下时内部滚动） |

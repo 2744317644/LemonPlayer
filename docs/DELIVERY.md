@@ -1,8 +1,8 @@
-# LemonPlayer 交付说明（v2.1.1）
+# LemonPlayer 交付说明（v2.1.2）
 
-> 更新：2026-12-15 · 状态：**v2.1.1 已发布**（v2.1.0 + 播放器字幕面板放大修复）
+> 更新：2026-12-15 · 状态：**v2.1.2 已发布**（v2.1.1 + 全盘代码审查修复 + 新图标）
 > 仓库：https://github.com/2744317644/LemonPlayer（public）
-> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.1.1
+> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.1.2
 
 ---
 
@@ -27,7 +27,7 @@ Swift / SwiftUI 原生 iOS 播放器：登录**光鸭云盘**后直接浏览、�
 | 内核/CI 调研 | `docs/tech/PLAYER_KERNEL.md`、`docs/tech/CI_BUILD.md` |
 | 安装说明 | `docs/INSTALL.md` |
 | 回归清单 | `docs/qa/REGRESSION.md` |
-| 可安装包 | GitHub Releases（v1.2.0–v2.1.1），附件未签名 IPA + SHA256 |
+| 可安装包 | GitHub Releases（v1.2.0–v2.1.2），附件未签名 IPA + SHA256 |
 | CI | `.github/workflows/build.yml`（单测 + 构建 + artifact）；`release.yml`（tag → Release） |
 
 ---
@@ -175,6 +175,15 @@ Step 0–10 全部完成，版本沿革：
 | 质量 | 7 个纯逻辑包 137 个单测（LemonMedia 50）；CI 模拟器构建与未签名 IPA 归档通过 |
 
 升级提示：升级前缓存的媒体库条目在重新扫描前做「纠正匹配」，下一次扫描后该纠正会失效（重新扫描一次即可避免）。
+
+## v2.1.2 修复（2026-12-15）
+
+- 全盘代码审查后修复 33 项问题（详见 `docs/qa/CODE_REVIEW.md`），重点：
+  - 下载记录不再丢失；直链过期不会把错误页存成视频；App 被终止后重新接管后台下载
+  - 断网、限流时不再被登出；退出登录不会被进行中的刷新顶回
+  - `[NC-Raws]` 字幕组的番剧不再被媒体库排除；「映像研」等含关键词的番剧名不再被误判
+  - 续播跳转、双语副字幕、画中画退后台、AVPlayer 倍速、音轨名称等播放问题
+- App 图标重绘：满铺背景、去掉自带圆角与阴影，新增深色与着色变体
 
 ## v2.1.1 修复（2026-12-15）
 

@@ -100,7 +100,7 @@ public actor BangumiClient {
     }
 
     private func send(_ request: HTTPRequest) async throws -> HTTPResponse {
-        await limiter.wait()
+        try await limiter.wait()
         return try await http.send(request)
     }
 }

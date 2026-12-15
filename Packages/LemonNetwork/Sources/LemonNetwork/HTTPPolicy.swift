@@ -99,11 +99,13 @@ public actor RateLimiter {
         self.minimumInterval = max(0, minimumInterval)
     }
 
-    public func wait() async {
-        let elapsed = Date().timeIntervalSince(lastRequestAt)
-        if elapsed < minimumInterval {
-            try? await Task.sleep(for: .seconds(minimumInterval - elapsed))
+    /// 等待到下一个可用时间槽。并发调用时依次排队（而不是同时醒来一起放行）。
+    public func wait() async throws {
+        let now = Date()
+        let slot = max(now, lastRequestAt.addingTimeInterval(minimumInterval))
+        lastRequestAt = slot
+        if slot > now {
+            try await Task.sleep(for: .seconds(slot.timeIntervalSince(now)))
         }
-        lastRequestAt = Date()
     }
 }

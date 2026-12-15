@@ -83,7 +83,12 @@ final class LibraryViewModel {
             if Task.isCancelled {
                 phase = .idle
                 statusMessage = nil
+                scanProgress = nil
                 return
+            }
+            // 根目录请求因网络问题失败时会被当作"没有文件"返回：不要用它覆盖已有的媒体库
+            if media.files.isEmpty, media.folders.isEmpty, !series.isEmpty {
+                throw LemonError.unknown("扫描没有返回任何文件，已保留现有媒体库")
             }
 
             // 还原目录树：以最底层非附属目录作为一部番剧（Fonts/OP/ED/SPs 等向上取父目录）
@@ -137,6 +142,7 @@ final class LibraryViewModel {
             if Task.isCancelled {
                 phase = .idle
                 statusMessage = nil
+                scanProgress = nil
                 return
             }
 
@@ -146,6 +152,11 @@ final class LibraryViewModel {
             UserDefaults.standard.set(lastScanAt, forKey: Self.lastScanKey)
             phase = .loaded
             statusMessage = nil
+            scanProgress = nil
+        } catch is CancellationError {
+            phase = .idle
+            statusMessage = nil
+            scanProgress = nil
         } catch {
             let lemon = LemonError.wrap(error)
             await DiagnosticsCenter.shared.log(lemon, category: "library")
@@ -176,7 +187,17 @@ final class LibraryViewModel {
             return nil
         }
         for keyword in searchKeywords(for: title) {
-            let subjects = (try? await client.searchSubjects(keyword: keyword, limit: 5)) ?? []
+            let subjects: [BangumiSubject]
+            do {
+                subjects = try await client.searchSubjects(keyword: keyword, limit: 5)
+            } catch BangumiError.requestFailed(let statusCode, _) where statusCode == 429 {
+                // 被 Bangumi 限流：直接返回但不写缓存，避免"没匹配到"被缓存 7 天
+                return nil
+            } catch is CancellationError {
+                return nil
+            } catch {
+                subjects = []
+            }
             let names = subjects.map(\.displayName)
             if let index = TitleMatcher.pickBest(title: title, candidates: names) {
                 let subject = subjects[index]
@@ -269,7 +290,7 @@ final class LibraryViewModel {
         await DiagnosticsCenter.shared.log(
             .info, "library", "手动纠正匹配：\(key) → \(subject.displayName)"
         )
-        await apply(match, at: index)
+        await apply(match, seriesID: seriesID)
     }
 
     /// 撤销手动纠正，并立即重新自动匹配该条目。
@@ -284,7 +305,7 @@ final class LibraryViewModel {
             tmdb: makeTMDBClient()
         )
         await DiagnosticsCenter.shared.log(.info, "library", "恢复自动匹配：\(key)")
-        await apply(match, at: index)
+        await apply(match, seriesID: seriesID)
     }
 
     private static func cacheKey(for series: LibrarySeries) -> String {
@@ -295,7 +316,8 @@ final class LibraryViewModel {
         TMDBClient(apiKey: UserDefaults.standard.string(forKey: "lemonplayer.tmdb.key") ?? "")
     }
 
-    private func apply(_ match: LibraryMatch?, at index: Int) async {
+    private func apply(_ match: LibraryMatch?, seriesID: String) async {
+        guard let index = series.firstIndex(where: { $0.id == seriesID }) else { return }
         series[index] = LibraryScraper.applying(match, to: series[index])
         series.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         await store.save(series)
@@ -303,6 +325,7 @@ final class LibraryViewModel {
 
     /// 清除媒体库缓存 + Bangumi 匹配缓存（下次扫描重新匹配）。
     func clearAllCaches() async {
+        guard phase != .scanning else { return }
         await store.clear()
         await matchCache.clear()
         UserDefaults.standard.removeObject(forKey: Self.lastScanKey)

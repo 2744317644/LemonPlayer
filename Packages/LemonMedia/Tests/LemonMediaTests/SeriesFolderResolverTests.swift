@@ -58,6 +58,22 @@ final class SeriesFolderResolverTests: XCTestCase {
         XCTAssertFalse(SeriesFolderResolver.isNoiseFolder("Opera"))
     }
 
+    /// 中文关键词是子串匹配，不能误伤含"映像"等字样的番剧名。
+    func testChineseNoiseKeywordRequiresWholeName() {
+        XCTAssertTrue(SeriesFolderResolver.isNoiseFolder("字幕文件夹"))
+        XCTAssertTrue(SeriesFolderResolver.isNoiseFolder("特典映像"))
+        XCTAssertTrue(SeriesFolderResolver.isNoiseFolder("OP 映像"))
+        XCTAssertFalse(SeriesFolderResolver.isNoiseFolder("映像研には手を出すな！"))
+        XCTAssertFalse(SeriesFolderResolver.isNoiseFolder("别对映像研出手！"))
+    }
+
+    /// [NC-Raws] 是常见字幕组，"nc" 不能整词命中。
+    func testNCRawsIsNotNoiseFile() {
+        XCTAssertFalse(SeriesFolderResolver.isNoiseFile("[NC-Raws] Bocchi the Rock - 01 [1080p].mkv"))
+        XCTAssertTrue(SeriesFolderResolver.isNoiseFile("[NC-Raws][Show][NC01][1080p].mkv"))
+        XCTAssertTrue(SeriesFolderResolver.isNoiseFile("Show NCOP01.mkv"))
+    }
+
     func testCleanTitle() {
         XCTAssertEqual(
             SeriesFolderResolver.cleanTitle("[Nekomoe kissaten&VCB-Studio] BanG Dream! It’s MyGO!!!!! [Ma10p_1080p]"),

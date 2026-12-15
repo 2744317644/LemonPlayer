@@ -39,12 +39,31 @@ final class HTTPPolicyTests: XCTestCase {
         XCTAssertNil(HTTPClientConfiguration.default.defaultHeaders["User-Agent"])
     }
 
-    func testRateLimiterRespectsMinimumInterval() async {
+    func testRateLimiterRespectsMinimumInterval() async throws {
         let limiter = RateLimiter(minimumInterval: 0.15)
         let start = Date()
-        await limiter.wait()
-        await limiter.wait()
+        try await limiter.wait()
+        try await limiter.wait()
         let elapsed = Date().timeIntervalSince(start)
         XCTAssertGreaterThanOrEqual(elapsed, 0.14)
+    }
+
+    /// 并发等待者必须依次排队，不能同时醒来一起放行（否则会超过 Bangumi 1 req/s）。
+    func testRateLimiterSpacesOutConcurrentWaiters() async throws {
+        let limiter = RateLimiter(minimumInterval: 0.1)
+        let start = Date()
+        try await withThrowingTaskGroup(of: TimeInterval.self) { group in
+            for _ in 0..<4 {
+                group.addTask {
+                    try await limiter.wait()
+                    return Date().timeIntervalSince(start)
+                }
+            }
+            var times = try await group.reduce(into: [TimeInterval]()) { $0.append($1) }
+            times.sort()
+            for index in 1..<times.count {
+                XCTAssertGreaterThanOrEqual(times[index] - times[index - 1], 0.09)
+            }
+        }
     }
 }

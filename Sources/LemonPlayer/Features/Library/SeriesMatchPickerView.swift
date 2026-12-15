@@ -12,6 +12,7 @@ struct SeriesMatchPickerView: View {
     @State private var isSearching = false
     @State private var errorMessage: String?
     @State private var searchTask: Task<Void, Never>?
+    @State private var isApplying = false
 
     var body: some View {
         NavigationStack {
@@ -23,6 +24,8 @@ struct SeriesMatchPickerView: View {
                 }
                 ForEach(results) { subject in
                     Button {
+                        guard !isApplying else { return }
+                        isApplying = true
                         Task {
                             await model.rematch(seriesID: series.id, to: subject)
                             dismiss()
@@ -30,6 +33,7 @@ struct SeriesMatchPickerView: View {
                     } label: {
                         row(subject)
                     }
+                    .disabled(isApplying)
                 }
                 if isSearching {
                     ProgressView()

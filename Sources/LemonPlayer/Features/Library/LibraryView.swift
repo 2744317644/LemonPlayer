@@ -248,8 +248,13 @@ struct SeriesDetailView: View {
     @State private var showMatchPicker = false
     @State private var hasOverride = false
 
+    /// 以模型里的最新数据为准：纠正匹配/恢复自动匹配后，已推入的详情页才会刷新。
+    private var current: LibrarySeries {
+        model.series.first { $0.id == series.id } ?? series
+    }
+
     private var sortedEpisodes: [SeriesEpisode] {
-        series.episodes
+        current.episodes
     }
 
     var body: some View {
@@ -261,19 +266,19 @@ struct SeriesDetailView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 8))
 
                     VStack(alignment: .leading, spacing: 6) {
-                        Text(series.title)
+                        Text(current.title)
                             .font(.headline)
-                        if let year = series.year {
+                        if let year = current.year {
                             Text(String(year))
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         }
-                        if let score = series.score {
+                        if let score = current.score {
                             Label(String(format: "%.1f", score), systemImage: "star.fill")
                                 .font(.caption)
                                 .foregroundStyle(.yellow)
                         }
-                        Text("\(series.episodes.count) 集")
+                        Text("\(current.episodes.count) 集")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
@@ -298,7 +303,7 @@ struct SeriesDetailView: View {
                 }
             }
         }
-        .navigationTitle(series.title)
+        .navigationTitle(current.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -310,7 +315,7 @@ struct SeriesDetailView: View {
                     }
                     if hasOverride {
                         Button(role: .destructive) {
-                            Task { await model.restoreAutomaticMatch(seriesID: series.id) }
+                            Task { await model.restoreAutomaticMatch(seriesID: current.id) }
                         } label: {
                             Label("恢复自动匹配", systemImage: "arrow.uturn.backward")
                         }
@@ -321,11 +326,11 @@ struct SeriesDetailView: View {
             }
         }
         .sheet(isPresented: $showMatchPicker) {
-            SeriesMatchPickerView(series: series)
+            SeriesMatchPickerView(series: current)
                 .environment(model)
         }
-        .task(id: series) {
-            hasOverride = await model.hasOverride(for: series)
+        .task(id: current) {
+            hasOverride = await model.hasOverride(for: current)
         }
         .navigationDestination(isPresented: $showPlayer) {
             PlayerView(files: queue, startIndex: startIndex)
@@ -348,12 +353,12 @@ struct SeriesDetailView: View {
 
     @ViewBuilder
     private var poster: some View {
-        if let raw = series.coverURL, let url = URL(string: raw) {
+        if let raw = current.coverURL, let url = URL(string: raw) {
             PosterImage(url: url) {
-                PosterPlaceholder(title: series.title)
+                PosterPlaceholder(title: current.title)
             }
         } else {
-            PosterPlaceholder(title: series.title)
+            PosterPlaceholder(title: current.title)
         }
     }
 }

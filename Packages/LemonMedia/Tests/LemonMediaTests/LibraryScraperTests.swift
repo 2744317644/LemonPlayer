@@ -32,7 +32,8 @@ final class LibraryScraperTests: XCTestCase {
         XCTAssertEqual(series.count, 1)
         XCTAssertEqual(series[0].bangumiID, 42)
         XCTAssertEqual(series[0].title, "匹配标题")
-        XCTAssertEqual(series[0].id, "42")
+        // id 固定为分组 key（两个分组匹配到同一 Bangumi 条目时也不会撞 id）
+        XCTAssertEqual(series[0].id, "show#1")
         XCTAssertEqual(series[0].episodes.map(\.id), ["1", "2", "3"])
         XCTAssertEqual(series[0].episodes.map(\.episode), [1, 2, 3])
     }

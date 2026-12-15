@@ -66,6 +66,8 @@ final class BrowseViewModel {
     private let service: GuangyaFileService
     private let pageSize = 100
     private var page = 0
+    /// 每次 reload 递增；旧目录/旧排序的迟到响应据此丢弃，避免翻页错位或混入别的目录。
+    @ObservationIgnored private var loadGeneration = 0
 
     init(session: SessionStore) {
         self.session = session
@@ -89,12 +91,17 @@ final class BrowseViewModel {
     func reload() async {
         phase = .loading
         page = 0
+        hasMore = false
+        loadGeneration += 1
+        let generation = loadGeneration
         do {
             let result = try await fetch(page: 0)
+            guard generation == loadGeneration else { return }
             items = result.items
             hasMore = result.hasMore(pageSize: pageSize, accumulated: result.items.count)
             phase = .loaded
         } catch {
+            guard generation == loadGeneration else { return }
             let lemon = LemonError.wrap(error)
             await DiagnosticsCenter.shared.log(lemon, category: "browse")
             phase = .failed(lemon.errorDescription ?? lemon.diagnosticDescription)
@@ -102,17 +109,20 @@ final class BrowseViewModel {
     }
 
     func loadMore() async {
-        guard hasMore, !isLoadingMore else { return }
+        guard hasMore, !isLoadingMore, phase == .loaded else { return }
         isLoadingMore = true
         defer { isLoadingMore = false }
 
+        let generation = loadGeneration
         let nextPage = page + 1
         do {
             let result = try await fetch(page: nextPage)
+            guard generation == loadGeneration else { return }
             page = nextPage
             items.append(contentsOf: result.items)
             hasMore = result.hasMore(pageSize: pageSize, accumulated: items.count)
         } catch {
+            guard generation == loadGeneration else { return }
             // 加载更多失败不打断已加载内容，仅停止继续加载
             hasMore = false
         }

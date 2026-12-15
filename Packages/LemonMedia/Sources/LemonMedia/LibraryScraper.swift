@@ -207,7 +207,8 @@ public enum LibraryScraper {
                 }
 
             let title = matched?.title ?? group.title
-            let seriesID = matched?.bangumiID.map(String.init) ?? group.key
+            // id 固定用分组 key：两个分组匹配到同一 Bangumi 条目时 id 仍唯一
+            let seriesID = group.key
             results.append(
                 LibrarySeries(
                     id: seriesID,

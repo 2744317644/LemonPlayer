@@ -35,17 +35,19 @@ struct DownloadsView: View {
                 Text("在网盘文件上长按 → 选择「下载」，即可离线播放。")
             }
         } else {
+            // 用渲染时的快照换算 id：进度更新会重排列表，按实时下标删除可能删错行
+            let records = model.records
             List {
                 Section {
                     LabeledContent("已下载", value: Formatters.fileSize(model.totalDownloadedBytes))
                 }
 
                 Section("任务") {
-                    ForEach(model.records) { record in
+                    ForEach(records) { record in
                         row(record, model: model)
                     }
                     .onDelete { offsets in
-                        model.remove(at: offsets)
+                        model.remove(ids: offsets.compactMap { records.indices.contains($0) ? records[$0].id : nil })
                     }
                 }
             }

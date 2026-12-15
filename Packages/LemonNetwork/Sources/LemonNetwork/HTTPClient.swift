@@ -190,6 +190,8 @@ public struct HTTPClient: @unchecked Sendable {
                 throw error
             } catch is CancellationError {
                 throw CancellationError()
+            } catch let error as URLError where error.code == .cancelled {
+                throw CancellationError()
             } catch {
                 if retryPolicy.shouldRetry(transportError: error, attempt: attempt) {
                     let delay = retryPolicy.delay(forAttempt: attempt)

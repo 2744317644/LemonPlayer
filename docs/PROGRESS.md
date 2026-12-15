@@ -8,13 +8,13 @@
 
 | 项目 | 值 |
 |---|---|
-| 当前里程碑 | **v2.1.0 已发布（手动纠正匹配 + 海报磁盘缓存 + 界面打磨）** |
+| 当前里程碑 | **v2.1.2 已发布（全盘审查修复 + 新图标）** |
 | 当前阶段目标 | 真机回归 v2.1.0：登录 → 网盘/播放/字幕 → 媒体库纠正匹配/离线海报 |
 | 整体进度 | M0-M7 ✅ · v1.0.0~v2.1.0 已出包 · Flutter 跨端版并行推进（Phase 0–3） |
 | 构建状态 | ✅ build CI 全绿；UI 模拟器工作流可跑 |
-| 单测覆盖率 | 7 个包 **137 个用例**（1 skipped） |
-| 最新产物 | Release `v2.1.0`：https://github.com/2744317644/LemonPlayer/releases/tag/v2.1.0 |
-| 下一步 | 用户装 v2.1.0 验收：J-04f 纠正匹配、J-06e 海报缓存 |
+| 单测覆盖率 | 7 个包 **141 个用例**（1 skipped） |
+| 最新产物 | Release `v2.1.2`：https://github.com/2744317644/LemonPlayer/releases/tag/v2.1.2 |
+| 下一步 | 真机回归 v2.1.2；决定媒体库扁平目录/季目录的分组规则（见 CODE_REVIEW 遗留项） |
 | 阻塞项 | MKV PiP/AirPlay P2 |
 
 ---
@@ -224,4 +224,6 @@
 
 | 2026-12-15 | 发布 | 推送 main 并修复 CI 编译错误（`PosterImage` 中 `??` 右侧不能放 async 调用）；提交人改为 GitHub 账号；版本升 **2.1.0（build 20）**，打 tag `v2.1.0` 触发 release 工作流 | Release `v2.1.0`（IPA 17,649,849 B + SHA256，CI 全绿） | ✅ |
 
-| 2026-12-15 | 修复 | **播放页点「字幕」按钮画面放大**：根因是字幕面板高度超过横屏可用高度（屏幕 − 132 底部留白），把 ZStack 撑高、视频层随之放大。改为 `GeometryReader` 限制面板最大高度，`ViewThatFits` 在内容放不下时切换为内部滚动（短面板保持原样）；版本 2.1.1（build 21），tag `v2.1.1` | `Features/Player/PlayerView.swift`、Release `v2.1.1` | 🟡 构建中 |
+| 2026-12-15 | 修复 | **播放页点「字幕」按钮画面放大**：根因是字幕面板高度超过横屏可用高度（屏幕 − 132 底部留白），把 ZStack 撑高、视频层随之放大。改为 `GeometryReader` 限制面板最大高度，`ViewThatFits` 在内容放不下时切换为内部滚动（短面板保持原样）；版本 2.1.1（build 21），tag `v2.1.1` | `Features/Player/PlayerView.swift`、Release `v2.1.1` | ✅ |
+
+| 2026-12-15 | Review | **全盘代码审查**（播放/下载/登录/浏览/媒体库/网络/字幕，5 个方向并行审查后逐条核对）：修复 2 个数据丢失问题和 31 项功能缺陷，详见 `docs/qa/CODE_REVIEW.md`；遗留 8 项待决策。测试 +4（141 用例，Linux 全绿）。App 图标重绘（满铺背景 + 深色/着色变体）；版本 2.1.2（build 22），tag `v2.1.2` | `docs/qa/CODE_REVIEW.md`、Release `v2.1.2` | 🟡 构建中 |

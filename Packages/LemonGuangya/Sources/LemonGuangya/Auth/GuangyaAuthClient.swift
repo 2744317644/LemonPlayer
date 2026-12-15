@@ -142,9 +142,12 @@ public struct GuangyaAuthClient: Sendable {
             headers: headers,
             body: Body(refreshToken: refreshToken)
         )
-        let response = try await http.send(request)
+        // 刷新 token 不重试：refresh_token 可能轮换，响应丢失后重放旧 token 会把新 token 顶掉
+        let response = try await http.send(request, retryPolicy: .none)
         guard response.isSuccess else {
-            throw GuangyaError.tokenExpired
+            throw response.statusCode == 401
+                ? GuangyaError.tokenExpired
+                : GuangyaError.requestFailed(statusCode: response.statusCode, message: "HTTP \(response.statusCode)")
         }
         return try response.decode(TokenBundle.self)
     }
@@ -162,7 +165,10 @@ public struct GuangyaAuthClient: Sendable {
         )
         let response = try await http.send(request)
         guard response.isSuccess else {
-            throw GuangyaError.tokenExpired
+            // 429/5xx 不代表 token 失效，交给上层按网络问题处理
+            throw response.statusCode == 401
+                ? GuangyaError.tokenExpired
+                : GuangyaError.requestFailed(statusCode: response.statusCode, message: "HTTP \(response.statusCode)")
         }
         return try response.decode(UserMe.self)
     }

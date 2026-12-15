@@ -32,6 +32,9 @@ public enum SeriesFolderResolver {
         "歌詞", "预告", "花絮", "扫描", "扫图", "音乐", "菜单"
     ]
 
+    /// 中文关键词之外的"包装词"（如「字幕文件夹」），出现时不影响附属目录判定。
+    private static let fillerTokens: Set<String> = ["文件夹", "文件", "目录"]
+
     /// 季目录（如 Season 1 / S02 / 第二季）不是番剧本体。
     private static func isSeasonFolder(_ name: String) -> Bool {
         let lowered = name.lowercased()
@@ -70,7 +73,19 @@ public enum SeriesFolderResolver {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
 
-        for keyword in noiseChineseKeywords where trimmed.contains(keyword) {
+        // 中文关键词按子串匹配：去掉关键词后只剩分隔符/序号/附属词时才算附属目录，
+        // 避免「映像研には手を出すな！」这类含"映像"的番剧名被误判
+        var rest = trimmed
+        var matchedKeyword = false
+        for keyword in noiseChineseKeywords where rest.contains(keyword) {
+            matchedKeyword = true
+            rest = rest.replacingOccurrences(of: keyword, with: " ")
+        }
+        let restTokens = rest
+            .split { !$0.isLetter && !$0.isNumber }
+            .map { $0.lowercased() }
+        if matchedKeyword,
+           restTokens.allSatisfy({ $0.allSatisfy(\.isNumber) || noiseTokens.contains($0) || fillerTokens.contains($0) }) {
             return true
         }
 
@@ -124,22 +139,28 @@ public enum SeriesFolderResolver {
         }
         candidates.append(base)
 
+        // 注意：不能把 "nc" 放进整词匹配——字幕组 [NC-Raws] 会被整集误判为附属视频
         let noise = Set([
             "ncop", "nced", "op", "ops", "ed", "eds", "pv", "cm",
-            "menu", "sp", "sps", "preview", "sample", "trailer", "teaser", "nc"
+            "menu", "sp", "sps", "preview", "sample", "trailer", "teaser"
         ])
+
+        // NCOP01 / NCED02 / OP01 / NC01 这类"前缀+集序号"连写（区分 Opera 之类的普通单词）
+        func isConnectedNoise(_ token: String) -> Bool {
+            for prefix in ["ncop", "nced", "op", "ed", "sp", "pv", "cm", "nc"] where token.hasPrefix(prefix) {
+                let digits = token.dropFirst(prefix.count)
+                if !digits.isEmpty, digits.count <= 3, digits.allSatisfy(\.isNumber) {
+                    return true
+                }
+            }
+            return false
+        }
+
         for candidate in candidates {
             let tokens = candidate
                 .split { !$0.isLetter && !$0.isNumber }
                 .map { $0.lowercased() }
-            if tokens.contains(where: { noise.contains($0) }) {
-                return true
-            }
-            // NCOP01 / NCED02 / OP01 / ED02 这种连写（区分 Opera 之类的普通单词）
-            if candidate.range(
-                of: #"^(ncop|nced|op|ed|sp|pv|cm)\d{0,3}(?:[\s\-_]|$)"#,
-                options: .regularExpression
-            ) != nil {
+            if tokens.contains(where: { noise.contains($0) || isConnectedNoise($0) }) {
                 return true
             }
         }

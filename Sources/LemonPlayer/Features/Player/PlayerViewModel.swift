@@ -58,6 +58,7 @@ final class PlayerViewModel {
     @ObservationIgnored private var secondaryCues: [SubtitleCue] = []
     @ObservationIgnored private var kernelSubtitleFile: GuangyaFile?
     @ObservationIgnored private var kernelSubtitleText: String?
+    @ObservationIgnored private var lastRecoveryAt: Date?
     @ObservationIgnored private var mergedOffset: TimeInterval = 0
     @ObservationIgnored private var recoveryAttempts = 0
     @ObservationIgnored private var isRecovering = false
@@ -187,10 +188,20 @@ final class PlayerViewModel {
         guard let saved = await progressStore.progress(for: file.id) else { return }
         guard saved.position > 5 else { return }
         if saved.duration > 0, saved.position > saved.duration - 15 { return }
+        await waitUntilPlayable()
         await engine.seek(to: saved.position)
         currentTime = saved.position
         resumeNotice = "已跳转到上次位置 \(Self.format(saved.position))"
         scheduleNoticeClear()
+    }
+
+    /// 刚 load 完内核还在打开媒体，此时 seek 会被丢弃；最多等 3 秒进入可播放状态。
+    private func waitUntilPlayable() async {
+        var waited = 0.0
+        while !engine.state.isActive, waited < 3 {
+            try? await Task.sleep(for: .milliseconds(200))
+            waited += 0.2
+        }
     }
 
     /// 提示 4 秒后自动消失（避免每次点屏幕都看到「已跳转到上次位置」）。
@@ -220,21 +231,33 @@ final class PlayerViewModel {
     // MARK: - 错误恢复（直链过期 / 网络中断）
 
     private func recoverPlayback() async {
-        guard !isRecovering, recoveryAttempts < 2 else { return }
+        // 距上次恢复超过 60 秒就重新计数：避免长时间播放中偶发几次中断后再也无法恢复
+        if let last = lastRecoveryAt, Date().timeIntervalSince(last) > 60 {
+            recoveryAttempts = 0
+        }
+        guard !isRecovering, recoveryAttempts < 2 else {
+            phase = .failed("播放多次中断，请检查网络后重试")
+            return
+        }
         isRecovering = true
         recoveryAttempts += 1
+        lastRecoveryAt = Date()
         let position = currentTime
         do {
-            let token = try await session.refreshAccessToken()
-            let link = try await service.playbackURL(fileID: file.id, accessToken: token)
+            // 只在鉴权失败时刷新 token（refreshAccessToken 遇到网络错误会直接抛出）
+            let link = try await session.authorized { token in
+                try await service.playbackURL(fileID: file.id, accessToken: token)
+            }
             try await engine.load(
                 PlaybackSource(url: link.url, headers: link.headers, title: file.name)
             )
+            await waitUntilPlayable()
             await engine.seek(to: position)
             currentTime = position
             phase = .ready
             isPlaying = true
             resumeNotice = "播放地址已刷新"
+            scheduleNoticeClear()
         } catch {
             phase = .failed("播放恢复失败：\(message(for: error))")
         }
@@ -263,6 +286,8 @@ final class PlayerViewModel {
     var isAVPlayerEngine: Bool { engine is AVPlayerEngine }
 
     var isPiPAvailable: Bool { (engine as? AVPlayerEngine)?.isPiPAvailable ?? false }
+
+    var isPiPActive: Bool { (engine as? AVPlayerEngine)?.isPiPActive ?? false }
 
     func togglePiP() {
         (engine as? AVPlayerEngine)?.togglePiP()
@@ -377,6 +402,7 @@ final class PlayerViewModel {
                 isOverlaySubtitleActive = false
                 primaryCues = []
                 secondaryCues = []
+                secondarySubtitleName = nil
                 subtitleNotice = nil
                 await applyKernelSubtitle()
             } else {
@@ -453,12 +479,13 @@ final class PlayerViewModel {
     }
 
     func refreshOverlayLines() {
-        guard isOverlaySubtitleActive else {
+        // 主字幕是 ASS（内核渲染）时，副字幕仍然走 overlay
+        guard isOverlaySubtitleActive || !secondaryCues.isEmpty else {
             activeSubtitleLines = []
             return
         }
         let time = currentTime - mergedOffset
-        var lines = SubtitleTimeline.activeTexts(in: primaryCues, at: time)
+        var lines = isOverlaySubtitleActive ? SubtitleTimeline.activeTexts(in: primaryCues, at: time) : []
         if !secondaryCues.isEmpty {
             lines += SubtitleTimeline.activeTexts(in: secondaryCues, at: time)
         }
@@ -544,7 +571,11 @@ final class PlayerViewModel {
         progressTask?.cancel()
         progressTask = Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(300))
+                do {
+                    try await Task.sleep(for: .milliseconds(300))
+                } catch {
+                    break
+                }
                 guard let self else { return }
                 if let guardUntil = self.seekGuardUntil, Date() > guardUntil {
                     self.seekGuardUntil = nil

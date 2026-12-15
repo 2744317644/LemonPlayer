@@ -33,6 +33,7 @@ final class SessionStore {
     /// Keychain 写入失败时的内存兜底（侧载环境偶发），保证本次会话可用。
     @ObservationIgnored private var volatileCredentials: Credentials?
     @ObservationIgnored private var refreshTask: Task<String, Error>?
+    @ObservationIgnored private var isRestoring = false
 
     init(
         auth: GuangyaAuthClient? = nil,
@@ -46,9 +47,23 @@ final class SessionStore {
 
     /// 冷启动：恢复登录态，token 过期则静默刷新。
     func restore() async {
+        // 「重试」按钮会再次调用，同时 .checking 分支的 .task 也会调用：只允许一个在跑，
+        // 否则两个刷新请求会互相顶掉轮换中的 refresh_token
+        guard !isRestoring else { return }
+        isRestoring = true
+        defer { isRestoring = false }
+
         state = .checking
         do {
-            let stored = try? await tokens.load()
+            let stored: Credentials?
+            do {
+                stored = try await tokens.load()
+            } catch {
+                // Keychain 暂时不可读（如解锁前后台启动）：保留登录态让用户重试，而不是当作未登录
+                await DiagnosticsCenter.shared.log(.warning, "auth", "Keychain 读取失败：\(error.localizedDescription)")
+                state = .failed("读取登录信息失败，请稍后重试")
+                return
+            }
             guard var credentials = stored ?? volatileCredentials else {
                 state = .loggedOut
                 return
@@ -79,6 +94,7 @@ final class SessionStore {
     }
 
     func completeLogin(_ bundle: TokenBundle) async {
+        cancelPendingRefresh()
         let credentials = Credentials(
             accessToken: bundle.accessToken,
             refreshToken: bundle.refreshToken,
@@ -96,6 +112,8 @@ final class SessionStore {
     }
 
     func logout() async {
+        // 作废进行中的刷新，否则它会用旧账号的 token 覆盖刚清掉的登录态
+        cancelPendingRefresh()
         volatileCredentials = nil
         try? await tokens.clear()
         state = .loggedOut
@@ -120,6 +138,7 @@ final class SessionStore {
             }
         }
 
+        cancelPendingRefresh()
         let credentials = Credentials(
             accessToken: token,
             refreshToken: "",
@@ -147,6 +166,7 @@ final class SessionStore {
                 )
             }
         }
+        cancelPendingRefresh()
         let credentials = Credentials(
             accessToken: accessToken,
             refreshToken: refreshToken,
@@ -179,6 +199,7 @@ final class SessionStore {
                 }
             }
 
+            cancelPendingRefresh()
             let credentials = Credentials(
                 accessToken: bundle.accessToken,
                 refreshToken: bundle.refreshToken,
@@ -252,12 +273,25 @@ final class SessionStore {
             do {
                 _ = try await refreshAccessToken()
             } catch {
-                state = .loggedOut
-                throw LemonError.unauthorized(statusCode: status, message: "登录已过期，请重新登录")
+                // 只有鉴权失败才登出；网络异常/限流时保留登录态，把原始错误抛给调用方
+                if Self.isAuthFailure(error) {
+                    state = .loggedOut
+                    throw LemonError.unauthorized(statusCode: status, message: "登录已过期，请重新登录")
+                }
+                throw error
             }
             let refreshed = try await validAccessToken()
             return try await operation(refreshed)
         }
+    }
+
+    private static func isAuthFailure(_ error: Error) -> Bool {
+        (error as? GuangyaError)?.isAuthFailure == true
+    }
+
+    private func cancelPendingRefresh() {
+        refreshTask?.cancel()
+        refreshTask = nil
     }
 
     @discardableResult
@@ -271,6 +305,7 @@ final class SessionStore {
                 throw GuangyaError.unauthorized
             }
             let refreshed = try await auth.refresh(refreshToken: credentials.refreshToken)
+            try Task.checkCancellation()
             let newCredentials = Credentials(
                 accessToken: refreshed.accessToken,
                 refreshToken: refreshed.refreshToken,
@@ -290,7 +325,10 @@ final class SessionStore {
             return token
         } catch {
             refreshTask = nil
-            state = .loggedOut
+            // 网络异常、限流、5xx 都会走到这里：不能把用户踢回登录页
+            if Self.isAuthFailure(error) {
+                state = .loggedOut
+            }
             throw error
         }
     }
