@@ -21,6 +21,13 @@ final class LibraryViewModel {
     private(set) var recent: [PlaybackProgress] = []
     private(set) var phase: Phase = .idle
     private(set) var statusMessage: String?
+    /// 匹配进度（已完成分组 / 总分组），驱动确定性进度条。
+    private(set) var scanProgress: ScanProgress?
+
+    struct ScanProgress: Equatable {
+        let done: Int
+        let total: Int
+    }
     /// 上次成功扫描时间（用于界面显示与缓存提示）。
     private(set) var lastScanAt: Date?
 
@@ -68,6 +75,7 @@ final class LibraryViewModel {
 
     private func performScan() async {
         statusMessage = "正在枚举网盘目录…"
+        scanProgress = nil
         do {
             let media = try await session.authorized { token in
                 try await fileService.listAllMedia(accessToken: token)
@@ -107,12 +115,12 @@ final class LibraryViewModel {
                 )
             }
             let client = bangumi
-            let tmdbKey = UserDefaults.standard.string(forKey: "lemonplayer.tmdb.key") ?? ""
-            let tmdb = TMDBClient(apiKey: tmdbKey)
+            let tmdb = makeTMDBClient()
             let cache = matchCache
             let (progressStream, progressContinuation) = AsyncStream<(Int, Int)>.makeStream()
             let progressTask = Task { [weak self] in
                 for await (done, total) in progressStream {
+                    self?.scanProgress = ScanProgress(done: done, total: total)
                     self?.statusMessage = "匹配中 \(done)/\(total)…"
                 }
             }
@@ -121,60 +129,7 @@ final class LibraryViewModel {
                 files: inputs,
                 onProgress: { done, total in progressContinuation.yield((done, total)) }
             ) { title in
-                // 命中缓存直接返回（含"未命中"缓存），减少 Bangumi 请求
-                if let cached = await cache.lookup(for: title) {
-                    switch cached {
-                    case .match(let match):
-                        return match
-                    case .miss:
-                        return nil
-                    }
-                }
-
-                // 罗马音/英文名兜底：先按清洗后的标题搜，再去掉标点搜一次
-                if TitleMatcher.looksLikeNonAnime(title) {
-                    await cache.store(nil, for: title)
-                    return nil
-                }
-                let keywords = Self.searchKeywords(for: title)
-                for keyword in keywords {
-                    let subjects = (try? await client.searchSubjects(keyword: keyword, limit: 5)) ?? []
-                    let names = subjects.map(\.displayName)
-                    if let index = TitleMatcher.pickBest(title: title, candidates: names) {
-                        let subject = subjects[index]
-                        let episodeTitles = await Self.fetchEpisodeTitles(
-                            client: client,
-                            subjectID: subject.id
-                        )
-                        let match = LibraryMatch(
-                            bangumiID: subject.id,
-                            title: subject.displayName,
-                            coverURL: subject.coverURL?.absoluteString,
-                            year: Int(String(subject.date?.prefix(4) ?? "")),
-                            score: subject.rating?.score,
-                            episodeTitles: episodeTitles
-                        )
-                        await cache.store(match, for: title)
-                        return match
-                    }
-                }
-
-                // Bangumi 未命中：用 TMDB 兜底（需用户在设置中填 Key）
-                if tmdb.isConfigured,
-                   let result = try? await tmdb.search(title).first {
-                    let match = LibraryMatch(
-                        bangumiID: nil,
-                        title: result.displayTitle,
-                        coverURL: result.posterURL?.absoluteString,
-                        year: result.year,
-                        score: result.voteAverage
-                    )
-                    await cache.store(match, for: title)
-                    return match
-                }
-
-                await cache.store(nil, for: title)
-                return nil
+                await Self.autoMatch(title: title, client: client, cache: cache, tmdb: tmdb)
             }
             progressContinuation.finish()
             progressTask.cancel()
@@ -196,6 +151,60 @@ final class LibraryViewModel {
             await DiagnosticsCenter.shared.log(lemon, category: "library")
             phase = .failed(lemon.errorDescription ?? lemon.diagnosticDescription)
         }
+    }
+
+    /// 自动匹配：匹配缓存 → Bangumi（罗马音/英文名兜底）→ TMDB。扫描与「恢复自动匹配」共用。
+    nonisolated private static func autoMatch(
+        title: String,
+        client: BangumiClient,
+        cache: LibraryMatchCache,
+        tmdb: TMDBClient
+    ) async -> LibraryMatch? {
+        // 命中缓存直接返回（含"未命中"缓存），减少 Bangumi 请求
+        if let cached = await cache.lookup(for: title) {
+            switch cached {
+            case .match(let match):
+                return match
+            case .miss:
+                return nil
+            }
+        }
+
+        // 罗马音/英文名兜底：先按清洗后的标题搜，再去掉标点搜一次
+        if TitleMatcher.looksLikeNonAnime(title) {
+            await cache.store(nil, for: title)
+            return nil
+        }
+        for keyword in searchKeywords(for: title) {
+            let subjects = (try? await client.searchSubjects(keyword: keyword, limit: 5)) ?? []
+            let names = subjects.map(\.displayName)
+            if let index = TitleMatcher.pickBest(title: title, candidates: names) {
+                let subject = subjects[index]
+                let match = LibraryMatch(
+                    subject: subject,
+                    episodeTitles: await fetchEpisodeTitles(client: client, subjectID: subject.id)
+                )
+                await cache.store(match, for: title)
+                return match
+            }
+        }
+
+        // Bangumi 未命中：用 TMDB 兜底（需用户在设置中填 Key）
+        if tmdb.isConfigured,
+           let result = try? await tmdb.search(title).first {
+            let match = LibraryMatch(
+                bangumiID: nil,
+                title: result.displayTitle,
+                coverURL: result.posterURL?.absoluteString,
+                year: result.year,
+                score: result.voteAverage
+            )
+            await cache.store(match, for: title)
+            return match
+        }
+
+        await cache.store(nil, for: title)
+        return nil
     }
 
     /// 拉取 Bangumi 分集标题（中文优先），失败返回空字典。
@@ -237,6 +246,59 @@ final class LibraryViewModel {
         await store.clear()
         series = []
         phase = .idle
+    }
+
+    // MARK: - 手动纠正匹配
+
+    /// 供「纠正匹配」选择页搜索 Bangumi 条目。
+    func searchBangumi(keyword: String) async throws -> [BangumiSubject] {
+        try await bangumi.searchSubjects(keyword: keyword, limit: 20)
+    }
+
+    func hasOverride(for series: LibrarySeries) async -> Bool {
+        await matchCache.hasOverride(for: Self.cacheKey(for: series))
+    }
+
+    /// 改指到指定 Bangumi 条目，并固定到匹配缓存（重新扫描不会丢失）。
+    func rematch(seriesID: String, to subject: BangumiSubject) async {
+        guard let index = series.firstIndex(where: { $0.id == seriesID }) else { return }
+        let key = Self.cacheKey(for: series[index])
+        let titles = await Self.fetchEpisodeTitles(client: bangumi, subjectID: subject.id)
+        let match = LibraryMatch(subject: subject, episodeTitles: titles)
+        await matchCache.storeOverride(match, for: key)
+        await DiagnosticsCenter.shared.log(
+            .info, "library", "手动纠正匹配：\(key) → \(subject.displayName)"
+        )
+        await apply(match, at: index)
+    }
+
+    /// 撤销手动纠正，并立即重新自动匹配该条目。
+    func restoreAutomaticMatch(seriesID: String) async {
+        guard let index = series.firstIndex(where: { $0.id == seriesID }) else { return }
+        let key = Self.cacheKey(for: series[index])
+        await matchCache.removeOverride(for: key)
+        let match = await Self.autoMatch(
+            title: key,
+            client: bangumi,
+            cache: matchCache,
+            tmdb: makeTMDBClient()
+        )
+        await DiagnosticsCenter.shared.log(.info, "library", "恢复自动匹配：\(key)")
+        await apply(match, at: index)
+    }
+
+    private static func cacheKey(for series: LibrarySeries) -> String {
+        series.sourceTitle ?? series.title
+    }
+
+    private func makeTMDBClient() -> TMDBClient {
+        TMDBClient(apiKey: UserDefaults.standard.string(forKey: "lemonplayer.tmdb.key") ?? "")
+    }
+
+    private func apply(_ match: LibraryMatch?, at index: Int) async {
+        series[index] = LibraryScraper.applying(match, to: series[index])
+        series.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        await store.save(series)
     }
 
     /// 清除媒体库缓存 + Bangumi 匹配缓存（下次扫描重新匹配）。

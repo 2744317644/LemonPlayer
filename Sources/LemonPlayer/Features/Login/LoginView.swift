@@ -55,84 +55,148 @@ private struct LoginStatusView: View {
     let onShowAccountLogin: () -> Void
     let onShowWebLogin: () -> Void
 
+    private var isExpired: Bool { model.phase == .expired }
+
     var body: some View {
-        VStack(spacing: 20) {
-            Spacer(minLength: 0)
+        ScrollView {
+            VStack(spacing: 20) {
+                brandHeader
+                    .padding(.top, 12)
 
-            switch model.phase {
-            case .loading:
-                ProgressView("正在获取登录二维码…")
+                switch model.phase {
+                case .loading:
+                    ProgressView("正在获取登录二维码…")
 
-            case .waiting, .expired:
-                qrSection
+                case .waiting, .expired:
+                    qrSection
 
-            case .failed(let message):
-                Label(message, systemImage: "exclamationmark.triangle")
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.red)
-                Button("重试") {
-                    Task { await model.start() }
+                case .failed(let message):
+                    Label(message, systemImage: "exclamationmark.triangle")
+                        .multilineTextAlignment(.center)
+                        .foregroundStyle(.red)
+                    Button("重试") {
+                        Task { await model.start() }
+                    }
+                    .buttonStyle(.borderedProminent)
+
+                case .success:
+                    ProgressView("登录成功，正在进入…")
+                }
+
+                Button {
+                    onShowWebLogin()
+                } label: {
+                    Label("网页登录", systemImage: "safari")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
+                .controlSize(.large)
 
-            case .success:
-                ProgressView("登录成功，正在进入…")
+                Button {
+                    onShowAccountLogin()
+                } label: {
+                    Label("使用账号密码登录", systemImage: "person.crop.circle")
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+
+                Text("扫码即表示同意光鸭云盘的服务条款。凭据仅保存在本机 Keychain。")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal)
             }
-
-            Spacer(minLength: 0)
-
-            Button {
-                onShowWebLogin()
-            } label: {
-                Label("网页登录", systemImage: "safari")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.borderedProminent)
-
-            Button {
-                onShowAccountLogin()
-            } label: {
-                Label("使用账号密码登录", systemImage: "person.crop.circle")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.bordered)
-
-            Text("扫码即表示同意光鸭云盘的服务条款。凭据仅保存在本机 Keychain。")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .multilineTextAlignment(.center)
-                .padding(.horizontal)
+            .frame(maxWidth: .infinity)
+            .padding()
         }
-        .padding()
+    }
+
+    private var brandHeader: some View {
+        VStack(spacing: 10) {
+            if let image = AppIcon.image {
+                Image(uiImage: image)
+                    .resizable()
+                    .frame(width: 88, height: 88)
+                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .shadow(color: .black.opacity(0.15), radius: 10, y: 6)
+            }
+            Text("LemonPlayer")
+                .font(.title2.bold())
+            Text("挂载光鸭云盘，直接播放网盘里的视频")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder
     private var qrSection: some View {
-        if let image = model.qrImage {
-            Button {
-                // 点击二维码刷新
-                Task { await model.start() }
-            } label: {
+        Button {
+            // 点击二维码刷新
+            Task { await model.start() }
+        } label: {
+            qrCard
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("刷新二维码")
+
+        if case .waiting = model.phase {
+            countdown
+        }
+
+        Text(isExpired ? "二维码已过期，点击刷新" : "请用光鸭云盘 App 扫码")
+            .font(.headline)
+
+        if !isExpired {
+            Text("点击二维码可刷新")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var qrCard: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                .fill(Color(.systemBackground))
+                .shadow(color: .black.opacity(0.12), radius: 16, y: 8)
+
+            if let image = model.qrImage {
                 Image(uiImage: image)
                     .interpolation(.none)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 240, height: 240)
-                    .padding(12)
+                    .frame(width: 200, height: 200)
+                    .padding(16)
                     .background(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 16))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            } else {
+                ProgressView()
+                    .frame(width: 232, height: 232)
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("刷新二维码")
-        } else {
-            ProgressView()
-        }
 
-        Text("请用光鸭云盘 App 扫码")
-            .font(.headline)
-        Text("点击二维码可刷新")
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            if isExpired {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(.ultraThinMaterial)
+                VStack(spacing: 8) {
+                    Image(systemName: "arrow.clockwise.circle.fill")
+                        .font(.system(size: 40))
+                    Text("已过期，点击刷新")
+                        .font(.subheadline.bold())
+                }
+            }
+        }
+    }
+
+    /// 二维码有效期倒计时（设备码默认 120 秒）。
+    private var countdown: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let remaining = model.codeExpiresAt.map { max(0, $0.timeIntervalSince(context.date)) } ?? 0
+            Text(remaining > 0 ? "二维码 \(Int(remaining)) 秒后失效" : "二维码已失效，正在更换…")
+                .font(.caption)
+                .foregroundStyle(remaining <= 20 ? Color.orange : Color.secondary)
+                .monospacedDigit()
+        }
     }
 }
 

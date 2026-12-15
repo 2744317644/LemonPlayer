@@ -8,7 +8,7 @@ struct LemonPlayerApp: App {
 
     init() {
         _ = AppMetrics.launchStartedAt
-        // 海报/字幕等网络资源统一走 URLCache，减少重复下载（AsyncImage 使用共享缓存）
+        // 字幕等网络资源走 URLCache（AsyncImage 使用共享缓存）；海报另走 PosterCache 磁盘缓存
         URLCache.shared = URLCache(
             memoryCapacity: 64 * 1024 * 1024,
             diskCapacity: 512 * 1024 * 1024

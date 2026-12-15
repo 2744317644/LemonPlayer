@@ -12,7 +12,7 @@
 | 当前阶段目标 | 用户用网页登录进网盘；文件列表/播放验证 |
 | 整体进度 | M0-M5 ✅ · M6 ✅80% · M7 ✅90% · v1.0.0~v1.0.3 已出包 |
 | 构建状态 | ✅ build CI 全绿；UI 模拟器工作流可跑 |
-| 单测覆盖率 | 7 个包 **86 个用例**（1 skipped） |
+| 单测覆盖率 | 7 个包 **137 个用例**（1 skipped） |
 | 最新产物 | Release `v1.1.0`：https://github.com/2744317644/LemonPlayer/releases/tag/v1.1.0 |
 | 下一步 | 用户装 v1.0.3 验收：网页登录 → 网盘/播放/字幕 |
 | 阻塞项 | MKV PiP/AirPlay P2 |
@@ -217,3 +217,7 @@
 | 2026-11-08 03:40 | Step10 | **v2.0.0 Release 完成**：tag 已推送，Release 附 IPA 17,582,055 B + SHA256；Step 0–10 全部交付 | Release `v2.0.0` | ✅ |
 
 | 2026-11-07 17:25 | 修复 | 用户反馈三项：①文件页骨架黑块→浅灰骨架并去掉 redacted；②点底部按钮视频瞬间放大→视频层禁用隐式动画、面板开合不再 withAnimation；③播放中一直转圈→缓冲状态结合时间推进判断，画面在走就不显示 | 已发布 v2.0.1（IPA 17,582,783 B） | ✅ |
+
+| 2026-12-15 | M5 | **T-505 手动纠错 + T-508 海报磁盘缓存**：`LibraryMatchCache` 新增 `storeOverride/removeOverride/hasOverride`（手动纠正永不过期、不参与淘汰，兼容旧缓存文件）；`LibrarySeries` 新增 `sourceTitle`，`LibraryScraper.applying` 重建系列；详情页「⋯ → 纠正匹配」搜索 Bangumi（防抖 400ms）并应用，可「恢复自动匹配」；新增 `PosterCache` + `PosterImage`（内存→磁盘→网络，200MB 按最旧淘汰）替代 AsyncImage；设置页新增海报缓存大小与清除。测试 +15（LemonMedia 35→50），7 包 137 用例在 Linux Swift 6.0.3 本地全绿 | `Packages/LemonMedia/**`、`Features/Library/**`、`Common/PosterImage.swift` | ✅ 单测通过 · App 构建待 CI |
+
+| 2026-12-15 | UX | **界面与体验打磨（借鉴 Infuse / VidHub / Files）**：登录页增加 App 图标品牌区、二维码卡片与过期遮罩、120 秒有效期倒计时（`LoginViewModel.codeExpiresAt`）；媒体库改为大标题 + 分区标题，海报卡片加阴影与按压缩放，无海报时按标题首字生成渐变占位，继续观看卡片显示剩余时间，扫描改为确定性进度条（`LibraryViewModel.scanProgress`）；网盘列表改为圆角着色文件图标 + 「格式 · 大小 · 时间」元信息，新增右滑下载；下载页增加文件图标、状态圆点与图标化操作按钮；设置页存储/关于分区加图标。UI 测试依赖的文案（登录标题、扫码提示、两个登录按钮）保持不变 | `Features/Login/**`、`Features/Library/**`、`Features/Browse/**`、`Features/Downloads/**`、`Features/Settings/**`、`Common/{AppIcon,FileIconView,PosterPlaceholder,PressScaleButtonStyle}.swift` | 🟡 App 构建与截图待 CI |

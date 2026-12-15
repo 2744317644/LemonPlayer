@@ -25,7 +25,7 @@
 | M2 | LemonNetwork | HTTPClient、重试策略、统一 UA、限流、请求构造 | ✅ Step1 完成 | M1 | `Packages/LemonNetwork` |
 | M3 | LemonPersistence | Keychain（令牌唯一入口）、UserDefaults、Codable 存储 | ✅ Step1 完成 | M1 | `Packages/LemonPersistence` |
 | M4 | LemonGuangya | 光鸭接入：登录态、文件列表、播放地址、字幕文件、开发者 API（可选） | ⚠️ 可用 | M1/M2 | `GuangyaFileService`、`PlaybackLink`、`GuangyaFile` |
-| M5 | LemonMedia | 文件名解析、目录→番剧规则、标题清洗、Bangumi/TMDB 匹配、分集标题、缓存 | ⚠️ 可用 | M1/M2 | `MediaNameParser`、`SeriesFolderResolver`、`TitleMatcher`、`LibraryScraper`、`BangumiClient` |
+| M5 | LemonMedia | 文件名解析、目录→番剧规则、标题清洗、Bangumi/TMDB 匹配、分集标题、匹配缓存与手动纠正、海报磁盘缓存 | ⚠️ 可用 | M1/M2 | `MediaNameParser`、`SeriesFolderResolver`、`TitleMatcher`、`LibraryScraper`、`BangumiClient`、`PosterCache` |
 | M6 | LemonSubtitle | SRT/VTT/ASS 解析、匹配、ASS 时间轴位移、样式、字体存储 | ⚠️ 部分 | M1 | `SubtitleParser`、`SubtitleMatcher`、`SubtitleStyle` |
 | M7 | LemonPlayback | 引擎抽象、状态机、seekSafe、AVPlayer/VLCKit、轨道、NowPlaying | ✅ Step4 完成 | M1 | `PlaybackEngine`、`AVPlayerEngine`、`VLCKitEngine`、`SystemControls` |
 | M8 | LemonDownloads | 后台 URLSession 下载、断点续传、任务持久化 | ⚠️ 部分 | M2/M3 | `Packages/LemonDownloads` |
@@ -98,7 +98,7 @@ M4 Guangya  M5 Media  M8 Downloads ───┴───────────
 |---|---|---|---|
 | M1-M3 | `swift test` | 设置/诊断页 | 冷启动、令牌持久化 |
 | M4 | 24 用例 | 浏览根目录/播放 | 播放地址过期重取 |
-| M5 | 34 用例 | 媒体库扫描 | NCOP/NCED、分集标题 |
+| M5 | 50 用例 | 媒体库扫描 → 详情页纠正匹配 | NCOP/NCED、分集标题、纠正后重扫不丢 |
 | M6 | 26 用例 | 播放页字幕菜单 | ASS 字体/延迟 |
 | M7 | 4 用例（协议层） | 演示播放 | VLC MKV、后台暂停、横屏 |
 | A4/A5 | UI 截图 | 播放页全交互 | 手势/面板/锁屏/选集 |

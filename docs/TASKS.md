@@ -68,6 +68,9 @@
 | T-601 | DownloadManager：URLSession 下载 + resumeData 断点续传 + 持久化 + 进度流 | M6 | P0 | Lead | `LemonDownloads/DownloadManager.swift` |
 | T-603 | 下载页 UI（列表/进度/暂停恢复/删除/容量统计） | M6 | P0 | Lead | `Features/Downloads/**` |
 | T-605 | 离线播放：已下载优先本地文件 | M6 | P0 | Lead | `PlayerViewModel` |
+| T-505 | 媒体库手动纠错：详情页「纠正匹配」搜索 Bangumi 条目覆盖，写入匹配缓存永不过期；可「恢复自动匹配」 | M5 | P1 | Lead | `LibraryMatchCache.storeOverride`、`LibraryScraper.applying`、`SeriesMatchPickerView` |
+| T-508 | 海报磁盘缓存：`PosterCache`（URL 哈希落盘、200MB 淘汰）+ `PosterImage`（内存→磁盘→网络），离线可显示；设置页可查看/清除 | M5 | P0 | Lead | `Packages/LemonMedia/.../PosterCache.swift`、`Common/PosterImage.swift` |
+| UX-01 | 界面打磨：登录页品牌区/二维码卡片/倒计时；媒体库海报卡片与分区标题、首字占位、扫描进度条；网盘列表文件图标与右滑下载；下载页图标化；设置页图标 | M7 | P1 | Lead | `Common/{AppIcon,FileIconView,PosterPlaceholder,PressScaleButtonStyle}.swift` |
 
 ---
 

@@ -3,7 +3,8 @@ import Foundation
 /// 媒体库匹配缓存：避免每次扫描都请求 Bangumi/TMDB（限流 1 req/s 时很慢）。
 /// - 命中结果的 TTL 默认 30 天；未命中的 TTL 默认 7 天（避免反复请求不存在的标题）。
 /// - 标题 key 做小写 + 去空格/下划线归一化。
-/// - 条目数超过上限时按最旧写入清理 25%。
+/// - 条目数超过上限时按最旧写入清理 25%（手动纠正的条目不参与淘汰）。
+/// - 手动纠正（`storeOverride`）永不过期，直到 `removeOverride` 或 `clear`。
 public actor LibraryMatchCache {
     public struct Configuration: Sendable {
         public var successTTL: TimeInterval
@@ -31,6 +32,8 @@ public actor LibraryMatchCache {
     private struct Entry: Codable {
         let match: LibraryMatch?
         let savedAt: Date
+        /// 手动纠正的条目；旧缓存文件没有该字段，解码为 nil。
+        let pinned: Bool?
     }
 
     private let fileURL: URL
@@ -59,10 +62,12 @@ public actor LibraryMatchCache {
         let key = Self.normalize(title)
         guard let entry = entries[key] else { return nil }
 
-        let ttl = entry.match == nil ? configuration.missTTL : configuration.successTTL
-        guard now.timeIntervalSince(entry.savedAt) < ttl else {
-            entries[key] = nil
-            return nil
+        if entry.pinned != true {
+            let ttl = entry.match == nil ? configuration.missTTL : configuration.successTTL
+            guard now.timeIntervalSince(entry.savedAt) < ttl else {
+                entries[key] = nil
+                return nil
+            }
         }
         if let match = entry.match {
             return .match(match)
@@ -71,14 +76,31 @@ public actor LibraryMatchCache {
     }
 
     public func store(_ match: LibraryMatch?, for title: String, now: Date = Date()) {
-        entries[Self.normalize(title)] = Entry(match: match, savedAt: now)
+        entries[Self.normalize(title)] = Entry(match: match, savedAt: now, pinned: nil)
         trimIfNeeded()
+        persist()
+    }
+
+    /// 手动纠正：固定该标题的匹配结果，不受 TTL 与淘汰影响，重新扫描也不会被自动匹配覆盖。
+    public func storeOverride(_ match: LibraryMatch?, for title: String, now: Date = Date()) {
+        entries[Self.normalize(title)] = Entry(match: match, savedAt: now, pinned: true)
+        trimIfNeeded()
+        persist()
+    }
+
+    public func hasOverride(for title: String) -> Bool {
+        entries[Self.normalize(title)]?.pinned == true
+    }
+
+    /// 撤销手动纠正，下次扫描恢复自动匹配。
+    public func removeOverride(for title: String) {
+        entries[Self.normalize(title)] = nil
         persist()
     }
 
     public func count() -> Int { entries.count }
 
-    /// 清空匹配缓存（媒体库「清除缓存」用）。
+    /// 清空匹配缓存（含手动纠正，媒体库「清除缓存」用）。
     public func clear() {
         entries.removeAll()
         try? FileManager.default.removeItem(at: fileURL)
@@ -94,7 +116,10 @@ public actor LibraryMatchCache {
         guard entries.count > configuration.maxEntries else { return }
         let overflow = entries.count - configuration.maxEntries
         let removeCount = max(overflow, configuration.maxEntries / 4)
-        let oldest = entries.sorted { $0.value.savedAt < $1.value.savedAt }.prefix(removeCount)
+        let oldest = entries
+            .filter { $0.value.pinned != true }
+            .sorted { $0.value.savedAt < $1.value.savedAt }
+            .prefix(removeCount)
         for (key, _) in oldest {
             entries[key] = nil
         }

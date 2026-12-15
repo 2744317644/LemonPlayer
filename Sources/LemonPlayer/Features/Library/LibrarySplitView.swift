@@ -57,7 +57,12 @@ struct LibrarySplitView: View {
             switch model.phase {
             case .scanning:
                 VStack(spacing: 10) {
-                    ProgressView()
+                    if let progress = model.scanProgress, progress.total > 0 {
+                        ProgressView(value: Double(progress.done), total: Double(progress.total))
+                            .frame(maxWidth: 200)
+                    } else {
+                        ProgressView()
+                    }
                     Text(model.statusMessage ?? "扫描中…")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -120,6 +125,7 @@ struct LibrarySplitView: View {
                 if let series = model.series.first(where: { $0.id == id }) {
                     NavigationStack {
                         SeriesDetailView(series: series)
+                            .environment(model)
                     }
                 } else {
                     placeholder
@@ -182,12 +188,8 @@ struct LibrarySplitView: View {
     @ViewBuilder
     private func poster(for series: LibrarySeries) -> some View {
         if let raw = series.coverURL, let url = URL(string: raw) {
-            AsyncImage(url: url) { phase in
-                if let image = phase.image {
-                    image.resizable().scaledToFill()
-                } else {
-                    Color.secondary.opacity(0.2)
-                }
+            PosterImage(url: url, contentMode: .fill) {
+                PosterPlaceholder(title: series.title)
             }
         } else {
             Color.secondary.opacity(0.2)

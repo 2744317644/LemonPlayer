@@ -57,6 +57,8 @@ public struct LibrarySeries: Codable, Hashable, Sendable, Identifiable {
     public let year: Int?
     public let score: Double?
     public let episodes: [SeriesEpisode]
+    /// 匹配时使用的本地标题（目录名/文件名解析结果），手动纠正以此为缓存 key。
+    public let sourceTitle: String?
 
     public init(
         id: String,
@@ -65,7 +67,8 @@ public struct LibrarySeries: Codable, Hashable, Sendable, Identifiable {
         coverURL: String? = nil,
         year: Int? = nil,
         score: Double? = nil,
-        episodes: [SeriesEpisode]
+        episodes: [SeriesEpisode],
+        sourceTitle: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -74,6 +77,7 @@ public struct LibrarySeries: Codable, Hashable, Sendable, Identifiable {
         self.year = year
         self.score = score
         self.episodes = episodes
+        self.sourceTitle = sourceTitle
     }
 }
 
@@ -104,6 +108,18 @@ public struct LibraryMatch: Sendable, Equatable, Codable {
     }
 
     public var titles: [Int: String] { episodeTitles ?? [:] }
+
+    /// 由 Bangumi 条目构造（扫描自动匹配与手动纠正共用）。
+    public init(subject: BangumiSubject, episodeTitles: [Int: String]) {
+        self.init(
+            bangumiID: subject.id,
+            title: subject.displayName,
+            coverURL: subject.coverURL?.absoluteString,
+            year: Int(String(subject.date?.prefix(4) ?? "")),
+            score: subject.rating?.score,
+            episodeTitles: episodeTitles
+        )
+    }
 }
 
 /// 刮削编排：文件名解析 → 按标题/季分组 → Bangumi 匹配 → 生成媒体库条目。
@@ -200,10 +216,35 @@ public enum LibraryScraper {
                     coverURL: matched?.coverURL,
                     year: matched?.year,
                     score: matched?.score,
-                    episodes: episodes
+                    episodes: episodes,
+                    sourceTitle: group.title
                 )
             )
         }
         return results.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+    }
+
+    /// 用新的匹配结果重建系列（手动纠正用）：保留 id 与剧集文件映射，刷新元数据与分集标题。
+    public static func applying(_ match: LibraryMatch?, to series: LibrarySeries) -> LibrarySeries {
+        let titles = match?.titles ?? [:]
+        let episodes = series.episodes.map { episode in
+            SeriesEpisode(
+                id: episode.id,
+                episode: episode.episode,
+                fileName: episode.fileName,
+                parentID: episode.parentID,
+                title: episode.episode.flatMap { titles[$0] }
+            )
+        }
+        return LibrarySeries(
+            id: series.id,
+            title: match?.title ?? series.sourceTitle ?? series.title,
+            bangumiID: match?.bangumiID,
+            coverURL: match?.coverURL,
+            year: match?.year,
+            score: match?.score,
+            episodes: episodes,
+            sourceTitle: series.sourceTitle
+        )
     }
 }

@@ -16,6 +16,7 @@ struct LibraryView: View {
             }
         }
         .navigationTitle("媒体库")
+        .navigationBarTitleDisplayMode(.large)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -62,7 +63,12 @@ struct LibraryView: View {
 
         case .scanning:
             VStack(spacing: 12) {
-                ProgressView()
+                if let progress = model.scanProgress, progress.total > 0 {
+                    ProgressView(value: Double(progress.done), total: Double(progress.total))
+                        .frame(maxWidth: 240)
+                } else {
+                    ProgressView()
+                }
                 Text(model.statusMessage ?? "扫描中…")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
@@ -71,6 +77,7 @@ struct LibraryView: View {
                 }
                 .buttonStyle(.bordered)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
 
         case .failed(let message):
             ContentUnavailableView {
@@ -87,15 +94,6 @@ struct LibraryView: View {
 
     private func libraryContent(_ model: LibraryViewModel) -> some View {
         ScrollView {
-            if let last = model.lastScanAt {
-                Text("上次扫描：\(last.formatted(date: .abbreviated, time: .shortened))")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
-                    .padding(.top, 8)
-            }
-
             if !model.recent.isEmpty {
                 recentSection(model)
             }
@@ -114,26 +112,46 @@ struct LibraryView: View {
                 }
                 .padding(.top, 24)
             } else {
+                sectionHeader(
+                    title: "全部番剧 · \(model.series.count)",
+                    caption: model.lastScanAt.map { "上次扫描 " + $0.formatted(.relative(presentation: .named)) }
+                )
+
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 12)], spacing: 16) {
                     ForEach(model.series) { series in
                         NavigationLink {
                             SeriesDetailView(series: series)
+                                .environment(model)
                         } label: {
                             posterCard(series)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressScaleButtonStyle())
                     }
                 }
-                .padding()
+                .padding(.horizontal)
+                .padding(.bottom, 24)
             }
         }
     }
 
+    private func sectionHeader(title: String, caption: String?) -> some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(.title3.bold())
+            Spacer()
+            if let caption {
+                Text(caption)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal)
+        .padding(.top, 8)
+    }
+
     private func recentSection(_ model: LibraryViewModel) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("继续观看")
-                .font(.headline)
-                .padding(.horizontal)
+        VStack(alignment: .leading, spacing: 10) {
+            sectionHeader(title: "继续观看", caption: nil)
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 12) {
@@ -143,34 +161,50 @@ struct LibraryView: View {
                         } label: {
                             recentCard(progress)
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(PressScaleButtonStyle())
                     }
                 }
                 .padding(.horizontal)
             }
         }
-        .padding(.top, 8)
     }
 
     private func recentCard(_ progress: PlaybackProgress) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            RoundedRectangle(cornerRadius: 8)
-                .fill(Color.secondary.opacity(0.15))
-                .frame(width: 160, height: 90)
-                .overlay(
-                    Image(systemName: "play.circle")
-                        .font(.title2)
-                        .foregroundStyle(.secondary)
+            ZStack {
+                LinearGradient(
+                    colors: [Color.secondary.opacity(0.28), Color.secondary.opacity(0.12)],
+                    startPoint: .top,
+                    endPoint: .bottom
                 )
+                Image(systemName: "play.circle.fill")
+                    .font(.title)
+                    .foregroundStyle(.secondary)
+                ProgressView(value: progress.progressFraction)
+                    .tint(.yellow)
+                    .padding(.horizontal, 8)
+                    .padding(.bottom, 6)
+                    .frame(maxHeight: .infinity, alignment: .bottom)
+            }
+            .frame(width: 160, height: 90)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
 
             Text(progress.fileName ?? "未知文件")
                 .font(.caption)
                 .lineLimit(1)
 
-            ProgressView(value: progress.progressFraction)
-                .tint(.yellow)
+            Text(remainingText(progress))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
         }
         .frame(width: 160)
+    }
+
+    private func remainingText(_ progress: PlaybackProgress) -> String {
+        guard progress.duration > 0 else { return "继续观看" }
+        let remaining = max(0, progress.duration - progress.position)
+        if remaining < 60 { return "即将看完" }
+        return "还剩 \(Int(remaining / 60)) 分钟"
     }
 
     private func makeFile(from progress: PlaybackProgress) -> GuangyaFile {
@@ -184,53 +218,35 @@ struct LibraryView: View {
     }
 
     private func posterCard(_ series: LibrarySeries) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            posterImage(series)
-                .aspectRatio(2.0 / 3.0, contentMode: .fit)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+        VStack(alignment: .leading, spacing: 8) {
+            PosterImage(url: series.coverURL.flatMap { URL(string: $0) }) {
+                PosterPlaceholder(title: series.title)
+            }
+            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
 
             Text(series.title)
-                .font(.caption)
+                .font(.footnote.weight(.medium))
                 .lineLimit(2)
                 .multilineTextAlignment(.leading)
 
-            Text("\(series.episodes.count) 集")
+            Text([series.year.map(String.init), "\(series.episodes.count) 集"].compactMap { $0 }.joined(separator: " · "))
                 .font(.caption2)
                 .foregroundStyle(.secondary)
-        }
-    }
-
-    @ViewBuilder
-    private func posterImage(_ series: LibrarySeries) -> some View {
-        if let raw = series.coverURL, let url = URL(string: raw) {
-            AsyncImage(url: url) { phase in
-                switch phase {
-                case .success(let image):
-                    image.resizable()
-                default:
-                    placeholder
-                }
-            }
-        } else {
-            placeholder
-        }
-    }
-
-    private var placeholder: some View {
-        ZStack {
-            Color.secondary.opacity(0.15)
-            Image(systemName: "photo")
-                .font(.title2)
-                .foregroundStyle(.secondary)
+                .lineLimit(1)
         }
     }
 }
 
 struct SeriesDetailView: View {
     let series: LibrarySeries
+    @Environment(LibraryViewModel.self) private var model
     @State private var queue: [GuangyaFile] = []
     @State private var startIndex = 0
     @State private var showPlayer = false
+    @State private var showMatchPicker = false
+    @State private var hasOverride = false
 
     private var sortedEpisodes: [SeriesEpisode] {
         series.episodes
@@ -284,6 +300,33 @@ struct SeriesDetailView: View {
         }
         .navigationTitle(series.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Button {
+                        showMatchPicker = true
+                    } label: {
+                        Label("纠正匹配", systemImage: "magnifyingglass")
+                    }
+                    if hasOverride {
+                        Button(role: .destructive) {
+                            Task { await model.restoreAutomaticMatch(seriesID: series.id) }
+                        } label: {
+                            Label("恢复自动匹配", systemImage: "arrow.uturn.backward")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+            }
+        }
+        .sheet(isPresented: $showMatchPicker) {
+            SeriesMatchPickerView(series: series)
+                .environment(model)
+        }
+        .task(id: series) {
+            hasOverride = await model.hasOverride(for: series)
+        }
         .navigationDestination(isPresented: $showPlayer) {
             PlayerView(files: queue, startIndex: startIndex)
         }
@@ -306,15 +349,11 @@ struct SeriesDetailView: View {
     @ViewBuilder
     private var poster: some View {
         if let raw = series.coverURL, let url = URL(string: raw) {
-            AsyncImage(url: url) { phase in
-                if case .success(let image) = phase {
-                    image.resizable()
-                } else {
-                    Color.secondary.opacity(0.15)
-                }
+            PosterImage(url: url) {
+                PosterPlaceholder(title: series.title)
             }
         } else {
-            Color.secondary.opacity(0.15)
+            PosterPlaceholder(title: series.title)
         }
     }
 }

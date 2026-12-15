@@ -82,4 +82,76 @@ final class LibraryScraperTests: XCTestCase {
         let series = await LibraryScraper.build(files: []) { _ in nil }
         XCTAssertTrue(series.isEmpty)
     }
+
+    /// sourceTitle 必须等于匹配时使用的分组标题（手动纠正以此作为缓存 key）。
+    func testBuildRecordsSourceTitle() async {
+        let files = [
+            file("1", "Show - 01.mkv"),
+            VideoFile(id: "2", name: "02.mkv", parentID: "dir", seriesFolderID: "dir", seriesFolderName: "孤独摇滚！")
+        ]
+        let groups = LibraryScraper.group(files)
+        let series = await LibraryScraper.build(files: files) { _ in
+            LibraryMatch(bangumiID: 42, title: "匹配标题", coverURL: nil, year: nil, score: nil)
+        }
+        XCTAssertEqual(series.count, groups.count)
+        XCTAssertEqual(Set(series.compactMap(\.sourceTitle)), Set(groups.map(\.title)))
+    }
+
+    func testApplyingMatchReplacesMetadataAndKeepsEpisodes() {
+        let original = LibrarySeries(
+            id: "42",
+            title: "错误标题",
+            bangumiID: 42,
+            coverURL: "https://old",
+            year: 2000,
+            score: 1.0,
+            episodes: [
+                SeriesEpisode(id: "1", episode: 1, fileName: "Show - 01.mkv", parentID: "dir"),
+                SeriesEpisode(id: "2", episode: 2, fileName: "Show - 02.mkv", parentID: "dir", title: "旧标题")
+            ],
+            sourceTitle: "Show"
+        )
+        let match = LibraryMatch(
+            bangumiID: 99,
+            title: "正确标题",
+            coverURL: "https://new",
+            year: 2024,
+            score: 9.0,
+            episodeTitles: [2: "第二集"]
+        )
+
+        let corrected = LibraryScraper.applying(match, to: original)
+
+        XCTAssertEqual(corrected.id, "42")
+        XCTAssertEqual(corrected.bangumiID, 99)
+        XCTAssertEqual(corrected.title, "正确标题")
+        XCTAssertEqual(corrected.coverURL, "https://new")
+        XCTAssertEqual(corrected.year, 2024)
+        XCTAssertEqual(corrected.score, 9.0)
+        XCTAssertEqual(corrected.episodes.map(\.id), ["1", "2"])
+        XCTAssertNil(corrected.episodes[0].title)
+        XCTAssertEqual(corrected.episodes[1].title, "第二集")
+        XCTAssertEqual(corrected.sourceTitle, "Show")
+    }
+
+    func testApplyingNilFallsBackToSourceTitle() {
+        let original = LibrarySeries(id: "42", title: "匹配标题", bangumiID: 42, episodes: [], sourceTitle: "Show")
+        let cleared = LibraryScraper.applying(nil, to: original)
+        XCTAssertNil(cleared.bangumiID)
+        XCTAssertEqual(cleared.title, "Show")
+    }
+
+    func testMatchInitFromSubject() throws {
+        let json = #"{"id": 265, "name": "新世紀エヴァンゲリオン", "name_cn": "新世纪福音战士", "date": "1995-10-04", "rating": {"score": 8.7}}"#
+        let subject = try JSONDecoder().decode(BangumiSubject.self, from: Data(json.utf8))
+
+        let match = LibraryMatch(subject: subject, episodeTitles: [1: "使徒袭来"])
+
+        XCTAssertEqual(match.bangumiID, 265)
+        XCTAssertEqual(match.title, "新世纪福音战士")
+        XCTAssertNil(match.coverURL)
+        XCTAssertEqual(match.year, 1995)
+        XCTAssertEqual(match.score, 8.7)
+        XCTAssertEqual(match.titles[1], "使徒袭来")
+    }
 }

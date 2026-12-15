@@ -22,6 +22,7 @@ struct SettingsView: View {
     @State private var fileTestResult: String?
     @State private var isTestingFile = false
     @State private var networkCacheBytes: Int64 = 0
+    @State private var posterCacheBytes: Int64 = 0
 
     var body: some View {
         Form {
@@ -40,19 +41,43 @@ struct SettingsView: View {
             }
 
             Section("存储") {
-                LabeledContent("网络缓存", value: Formatters.fileSize(networkCacheBytes))
+                LabeledContent {
+                    Text(Formatters.fileSize(networkCacheBytes))
+                } label: {
+                    Label("网络缓存", systemImage: "internaldrive")
+                }
                 Button("清除网络缓存") {
                     URLCache.shared.removeAllCachedResponses()
                     networkCacheBytes = 0
                 }
-                LabeledContent("已下载", value: "\(completedCount) 个 · \(Formatters.fileSize(downloadedBytes))")
+                LabeledContent {
+                    Text(Formatters.fileSize(posterCacheBytes))
+                } label: {
+                    Label("海报缓存", systemImage: "photo.on.rectangle")
+                }
+                Button("清除海报缓存") {
+                    Task {
+                        await PosterImageLoader.shared.clearCache()
+                        posterCacheBytes = 0
+                    }
+                }
+                Text("海报缓存在离线时也可显示；清除网络缓存不会删除海报。")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                LabeledContent {
+                    Text("\(completedCount) 个 · \(Formatters.fileSize(downloadedBytes))")
+                } label: {
+                    Label("已下载", systemImage: "arrow.down.circle")
+                }
 
-                Picker("容量上限", selection: $storageLimitGB) {
+                Picker(selection: $storageLimitGB) {
                     Text("不限制").tag(0)
                     Text("2 GB").tag(2)
                     Text("5 GB").tag(5)
                     Text("10 GB").tag(10)
                     Text("20 GB").tag(20)
+                } label: {
+                    Label("容量上限", systemImage: "gauge")
                 }
                 .onChange(of: storageLimitGB) { _, newValue in
                     UserDefaults.standard.set(newValue, forKey: "lemonplayer.downloads.limitGB")
@@ -187,13 +212,25 @@ struct SettingsView: View {
             }
 
             Section("关于") {
-                LabeledContent("版本", value: LemonCore.version)
-                LabeledContent("构建", value: LemonCore.build)
-                NavigationLink("演示播放（无需登录）") {
-                    DemoPlayerView()
+                LabeledContent {
+                    Text(LemonCore.version)
+                } label: {
+                    Label("版本", systemImage: "number")
                 }
-                NavigationLink("开源许可与免责声明") {
+                LabeledContent {
+                    Text(LemonCore.build)
+                } label: {
+                    Label("构建", systemImage: "hammer")
+                }
+                NavigationLink {
+                    DemoPlayerView()
+                } label: {
+                    Label("演示播放（无需登录）", systemImage: "play.rectangle")
+                }
+                NavigationLink {
                     LicenseView()
+                } label: {
+                    Label("开源许可与免责声明", systemImage: "doc.text")
                 }
             }
         }
@@ -216,6 +253,7 @@ struct SettingsView: View {
         downloadedBytes = await DownloadManager.shared.totalDownloadedBytes()
         completedCount = await DownloadManager.shared.completedCount()
         networkCacheBytes = Int64(URLCache.shared.currentDiskUsage)
+        posterCacheBytes = await PosterImageLoader.shared.cacheBytes()
     }
 
     /// 直接打文件接口，展示原始响应片段（排查解析/路径问题）。

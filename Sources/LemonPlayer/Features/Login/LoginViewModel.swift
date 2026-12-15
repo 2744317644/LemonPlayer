@@ -23,6 +23,8 @@ final class LoginViewModel {
 
     private(set) var phase: Phase = .loading
     private(set) var qrImage: UIImage?
+    /// 当前二维码的失效时刻（界面倒计时用）。
+    private(set) var codeExpiresAt: Date?
     /// 轮询次数/最近错误，用于界面显示"正在重试"而不是直接报错
     private(set) var pollCount = 0
     private(set) var lastError: String?
@@ -39,11 +41,13 @@ final class LoginViewModel {
     func start() async {
         phase = .loading
         qrImage = nil
+        codeExpiresAt = nil
         pollCount = 0
         lastError = nil
         do {
             let code = try await auth.requestDeviceCode()
             qrImage = QRCodeImage.make(from: code.qrContent)
+            codeExpiresAt = Date().addingTimeInterval(TimeInterval(code.expiresIn))
             phase = .waiting(code)
             Task { await DiagnosticsCenter.shared.log(.info, "auth", "设备码已获取，有效期 \(code.expiresIn)s，轮询间隔 \(code.interval)s") }
             await poll(code)

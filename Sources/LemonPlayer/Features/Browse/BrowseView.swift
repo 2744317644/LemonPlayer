@@ -56,7 +56,8 @@ private struct BrowseContent: View {
                     Button {
                         Task { await model.goUp() }
                     } label: {
-                        Label("返回上一级", systemImage: "arrow.up.left")
+                        Label("返回上一级", systemImage: "chevron.backward")
+                            .foregroundStyle(.secondary)
                     }
                 }
 
@@ -67,6 +68,16 @@ private struct BrowseContent: View {
                         row(for: file)
                     }
                     .buttonStyle(.plain)
+                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                        if file.isPlayable {
+                            Button {
+                                Task { await model.download(file) }
+                            } label: {
+                                Label("下载", systemImage: "arrow.down.circle")
+                            }
+                            .tint(.yellow)
+                        }
+                    }
                     .contextMenu {
                         if file.isPlayable {
                             Button {
@@ -160,16 +171,13 @@ private struct BrowseContent: View {
 
     private func row(for file: GuangyaFile) -> some View {
         HStack(spacing: 12) {
-            Image(systemName: icon(for: file))
-                .font(.title3)
-                .foregroundStyle(file.isFolder ? Color.yellow : Color.secondary)
-                .frame(width: 28)
+            FileIconView(file: file)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(file.name)
                     .lineLimit(1)
                     .truncationMode(.middle)
-                Text(Formatters.subtitle(for: file))
+                Text(metadata(for: file))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -186,18 +194,18 @@ private struct BrowseContent: View {
         .contentShape(Rectangle())
     }
 
-    private func icon(for file: GuangyaFile) -> String {
-        switch file.kind {
-        case .folder: return "folder.fill"
-        case .video: return "film"
-        case .audio: return "music.note"
-        case .image: return "photo"
-        case .document: return "doc.text"
-        case .archive: return "archivebox"
-        case .torrent: return "link"
-        case .other: return "doc"
-        }
+    /// 「MKV · 1.2 GB · 3 天前」；文件夹只有修改时间。
+    private func metadata(for file: GuangyaFile) -> String {
+        let ext = (file.name as NSString).pathExtension.uppercased()
+        var parts: [String] = []
+        if !file.isFolder, !ext.isEmpty { parts.append(ext) }
+        if let subtitle = Formatters.subtitle(for: file).nonEmpty { parts.append(subtitle) }
+        return parts.joined(separator: " · ")
     }
+}
+
+private extension String {
+    var nonEmpty: String? { isEmpty ? nil : self }
 }
 
 /// 首次加载的占位行（配合 .redacted）。
