@@ -1,8 +1,8 @@
-# LemonPlayer 交付说明（v2.1.0）
+# LemonPlayer 交付说明（v2.1.1）
 
-> 更新：2026-12-15 · 状态：**v2.1.0 已发布**（在 v2.0.x 基础上新增手动纠正匹配、海报磁盘缓存与界面打磨）
+> 更新：2026-12-15 · 状态：**v2.1.1 已发布**（v2.1.0 + 播放器字幕面板放大修复）
 > 仓库：https://github.com/2744317644/LemonPlayer（public）
-> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.1.0
+> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.1.1
 
 ---
 
@@ -27,7 +27,7 @@ Swift / SwiftUI 原生 iOS 播放器：登录**光鸭云盘**后直接浏览、�
 | 内核/CI 调研 | `docs/tech/PLAYER_KERNEL.md`、`docs/tech/CI_BUILD.md` |
 | 安装说明 | `docs/INSTALL.md` |
 | 回归清单 | `docs/qa/REGRESSION.md` |
-| 可安装包 | GitHub Releases（v1.2.0–v2.1.0），附件未签名 IPA + SHA256 |
+| 可安装包 | GitHub Releases（v1.2.0–v2.1.1），附件未签名 IPA + SHA256 |
 | CI | `.github/workflows/build.yml`（单测 + 构建 + artifact）；`release.yml`（tag → Release） |
 
 ---
@@ -175,3 +175,7 @@ Step 0–10 全部完成，版本沿革：
 | 质量 | 7 个纯逻辑包 137 个单测（LemonMedia 50）；CI 模拟器构建与未签名 IPA 归档通过 |
 
 升级提示：升级前缓存的媒体库条目在重新扫描前做「纠正匹配」，下一次扫描后该纠正会失效（重新扫描一次即可避免）。
+
+## v2.1.1 修复（2026-12-15）
+
+- 播放页：点击底部「字幕」按钮后画面不再被放大。原因是字幕面板高于横屏可用高度，把播放器整体撑大；现在面板限高，内容放不下时在面板内部滚动。

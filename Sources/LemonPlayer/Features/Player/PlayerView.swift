@@ -196,14 +196,16 @@ private struct PlayerContent: View {
                         .animation(.easeInOut(duration: 0.2), value: showControls)
 
                     if let panel = activePanel {
-                        VStack {
-                            Spacer()
-                            HStack {
-                                Spacer()
-                                panelCard(panel)
-                                    .padding(.trailing, 18)
-                                    .padding(.bottom, 132)
-                            }
+                        GeometryReader { proxy in
+                            panelCard(panel)
+                                // 面板高度不得超过屏幕减去底部留白，否则会把 ZStack 撑高、视频层跟着放大
+                                .frame(
+                                    maxHeight: max(proxy.size.height - 144, 120),
+                                    alignment: .bottomTrailing
+                                )
+                                .padding(.trailing, 18)
+                                .padding(.bottom, 132)
+                                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         }
                         .transition(.opacity)
                         .animation(.easeOut(duration: 0.18), value: activePanel)
@@ -635,8 +637,23 @@ private struct PlayerContent: View {
 
     // MARK: - 右侧弹出面板
 
-    @ViewBuilder
+    /// 面板内容放不下时（如横屏下的字幕面板）改为内部滚动，而不是把整个播放器撑大。
     private func panelCard(_ panel: PlayerPanel) -> some View {
+        ViewThatFits(in: .vertical) {
+            panelContent(panel)
+            ScrollView(.vertical, showsIndicators: false) {
+                panelContent(panel)
+            }
+        }
+        .frame(width: 320, alignment: .leading)
+        .padding(8)
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .environment(\.colorScheme, .dark)
+        .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
+    }
+
+    @ViewBuilder
+    private func panelContent(_ panel: PlayerPanel) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             switch panel {
             case .subtitles:
@@ -653,11 +670,6 @@ private struct PlayerContent: View {
                 morePanel
             }
         }
-        .frame(width: 320, alignment: .leading)
-        .padding(8)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
-        .environment(\.colorScheme, .dark)
-        .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
     }
 
     /// 右上角更多（VidHub 的「三个点」）。
