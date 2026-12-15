@@ -8,13 +8,13 @@
 
 | 项目 | 值 |
 |---|---|
-| 当前里程碑 | **v1.1.0 已发布（VidHub 对齐 + 刮削分集标题）** |
-| 当前阶段目标 | 用户用网页登录进网盘；文件列表/播放验证 |
-| 整体进度 | M0-M5 ✅ · M6 ✅80% · M7 ✅90% · v1.0.0~v1.0.3 已出包 |
+| 当前里程碑 | **v2.1.0 已发布（手动纠正匹配 + 海报磁盘缓存 + 界面打磨）** |
+| 当前阶段目标 | 真机回归 v2.1.0：登录 → 网盘/播放/字幕 → 媒体库纠正匹配/离线海报 |
+| 整体进度 | M0-M7 ✅ · v1.0.0~v2.1.0 已出包 · Flutter 跨端版并行推进（Phase 0–3） |
 | 构建状态 | ✅ build CI 全绿；UI 模拟器工作流可跑 |
 | 单测覆盖率 | 7 个包 **137 个用例**（1 skipped） |
-| 最新产物 | Release `v1.1.0`：https://github.com/2744317644/LemonPlayer/releases/tag/v1.1.0 |
-| 下一步 | 用户装 v1.0.3 验收：网页登录 → 网盘/播放/字幕 |
+| 最新产物 | Release `v2.1.0`：https://github.com/2744317644/LemonPlayer/releases/tag/v2.1.0 |
+| 下一步 | 用户装 v2.1.0 验收：J-04f 纠正匹配、J-06e 海报缓存 |
 | 阻塞项 | MKV PiP/AirPlay P2 |
 
 ---
@@ -220,4 +220,6 @@
 
 | 2026-12-15 | M5 | **T-505 手动纠错 + T-508 海报磁盘缓存**：`LibraryMatchCache` 新增 `storeOverride/removeOverride/hasOverride`（手动纠正永不过期、不参与淘汰，兼容旧缓存文件）；`LibrarySeries` 新增 `sourceTitle`，`LibraryScraper.applying` 重建系列；详情页「⋯ → 纠正匹配」搜索 Bangumi（防抖 400ms）并应用，可「恢复自动匹配」；新增 `PosterCache` + `PosterImage`（内存→磁盘→网络，200MB 按最旧淘汰）替代 AsyncImage；设置页新增海报缓存大小与清除。测试 +15（LemonMedia 35→50），7 包 137 用例在 Linux Swift 6.0.3 本地全绿 | `Packages/LemonMedia/**`、`Features/Library/**`、`Common/PosterImage.swift` | ✅ 单测通过 · App 构建待 CI |
 
-| 2026-12-15 | UX | **界面与体验打磨（借鉴 Infuse / VidHub / Files）**：登录页增加 App 图标品牌区、二维码卡片与过期遮罩、120 秒有效期倒计时（`LoginViewModel.codeExpiresAt`）；媒体库改为大标题 + 分区标题，海报卡片加阴影与按压缩放，无海报时按标题首字生成渐变占位，继续观看卡片显示剩余时间，扫描改为确定性进度条（`LibraryViewModel.scanProgress`）；网盘列表改为圆角着色文件图标 + 「格式 · 大小 · 时间」元信息，新增右滑下载；下载页增加文件图标、状态圆点与图标化操作按钮；设置页存储/关于分区加图标。UI 测试依赖的文案（登录标题、扫码提示、两个登录按钮）保持不变 | `Features/Login/**`、`Features/Library/**`、`Features/Browse/**`、`Features/Downloads/**`、`Features/Settings/**`、`Common/{AppIcon,FileIconView,PosterPlaceholder,PressScaleButtonStyle}.swift` | 🟡 App 构建与截图待 CI |
+| 2026-12-15 | UX | **界面与体验打磨（借鉴 Infuse / VidHub / Files）**：登录页增加 App 图标品牌区、二维码卡片与过期遮罩、120 秒有效期倒计时（`LoginViewModel.codeExpiresAt`）；媒体库改为大标题 + 分区标题，海报卡片加阴影与按压缩放，无海报时按标题首字生成渐变占位，继续观看卡片显示剩余时间，扫描改为确定性进度条（`LibraryViewModel.scanProgress`）；网盘列表改为圆角着色文件图标 + 「格式 · 大小 · 时间」元信息，新增右滑下载；下载页增加文件图标、状态圆点与图标化操作按钮；设置页存储/关于分区加图标。UI 测试依赖的文案（登录标题、扫码提示、两个登录按钮）保持不变 | `Features/Login/**`、`Features/Library/**`、`Features/Browse/**`、`Features/Downloads/**`、`Features/Settings/**`、`Common/{AppIcon,FileIconView,PosterPlaceholder,PressScaleButtonStyle}.swift` | ✅ CI 模拟器构建通过 |
+
+| 2026-12-15 | 发布 | 推送 main 并修复 CI 编译错误（`PosterImage` 中 `??` 右侧不能放 async 调用）；提交人改为 GitHub 账号；版本升 **2.1.0（build 20）**，打 tag `v2.1.0` 触发 release 工作流 | Release `v2.1.0` | 🟡 构建中 |

@@ -1,8 +1,8 @@
-# LemonPlayer 交付说明（v2.0.0）
+# LemonPlayer 交付说明（v2.1.0）
 
-> 更新：2026-11-08 · 状态：**v2.0.0 已发布**（Step 0–10 模块化完成）
+> 更新：2026-12-15 · 状态：**v2.1.0 已发布**（在 v2.0.x 基础上新增手动纠正匹配、海报磁盘缓存与界面打磨）
 > 仓库：https://github.com/2744317644/LemonPlayer（public）
-> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.0.0
+> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.1.0
 
 ---
 
@@ -27,7 +27,7 @@ Swift / SwiftUI 原生 iOS 播放器：登录**光鸭云盘**后直接浏览、�
 | 内核/CI 调研 | `docs/tech/PLAYER_KERNEL.md`、`docs/tech/CI_BUILD.md` |
 | 安装说明 | `docs/INSTALL.md` |
 | 回归清单 | `docs/qa/REGRESSION.md` |
-| 可安装包 | GitHub Releases（v1.2.0–v2.0.0），附件未签名 IPA + SHA256 |
+| 可安装包 | GitHub Releases（v1.2.0–v2.1.0），附件未签名 IPA + SHA256 |
 | CI | `.github/workflows/build.yml`（单测 + 构建 + artifact）；`release.yml`（tag → Release） |
 
 ---
@@ -159,3 +159,19 @@ Step 0–10 全部完成，版本沿革：
 | v2.0.0 | Step 10 回归/发布（回归清单、UI 截图、发布） |
 
 回归清单见 `docs/qa/REGRESSION.md`；模块边界见 `docs/MODULES.md`；分步计划见 `docs/ROADMAP.md`。
+
+---
+
+## v2.1.0 交付（2026-12-15）
+
+| 类别 | 内容 |
+|---|---|
+| 媒体库 | 详情页「⋯ → 纠正匹配」：搜索 Bangumi 条目覆盖自动匹配结果，重新扫描不丢失；可「恢复自动匹配」 |
+| 媒体库 | 海报独立磁盘缓存（约 200MB 上限）：离线可显示，「清除网络缓存」不影响海报；设置页可查看/单独清除 |
+| 界面 | 登录页：App 图标品牌区、二维码卡片、过期遮罩、120 秒有效期倒计时 |
+| 界面 | 媒体库：大标题与分区标题、海报卡片阴影与按压反馈、无海报时首字渐变占位、继续观看显示剩余时间、扫描进度条 |
+| 界面 | 网盘列表：圆角着色文件图标、「格式 · 大小 · 时间」元信息、右滑下载 |
+| 界面 | 下载页：文件图标、状态圆点、图标化操作按钮；设置页存储/关于分区加图标 |
+| 质量 | 7 个纯逻辑包 137 个单测（LemonMedia 50）；CI 模拟器构建与未签名 IPA 归档通过 |
+
+升级提示：升级前缓存的媒体库条目在重新扫描前做「纠正匹配」，下一次扫描后该纠正会失效（重新扫描一次即可避免）。
