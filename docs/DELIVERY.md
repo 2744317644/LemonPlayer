@@ -1,8 +1,8 @@
-# LemonPlayer 交付说明（v2.2.0）
+# LemonPlayer 交付说明（v2.2.1）
 
-> 更新：2026-12-15 · 状态：**v2.2.0 已发布**（媒体库扫描规则改进 + 手动隐藏番剧）
+> 更新：2026-12-15 · 状态：**v2.2.1 已发布**（v2.2.0 + 长按海报可直接纠正匹配/隐藏）
 > 仓库：https://github.com/2744317644/LemonPlayer（public）
-> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.2.0
+> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.2.1
 
 ---
 
@@ -27,7 +27,7 @@ Swift / SwiftUI 原生 iOS 播放器：登录**光鸭云盘**后直接浏览、�
 | 内核/CI 调研 | `docs/tech/PLAYER_KERNEL.md`、`docs/tech/CI_BUILD.md` |
 | 安装说明 | `docs/INSTALL.md` |
 | 回归清单 | `docs/qa/REGRESSION.md` |
-| 可安装包 | GitHub Releases（v1.2.0–v2.2.0），附件未签名 IPA + SHA256 |
+| 可安装包 | GitHub Releases（v1.2.0–v2.2.1），附件未签名 IPA + SHA256 |
 | CI | `.github/workflows/build.yml`（单测 + 构建 + artifact）；`release.yml`（tag → Release） |
 
 ---

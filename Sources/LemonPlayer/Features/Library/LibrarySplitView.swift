@@ -9,6 +9,7 @@ struct LibrarySplitView: View {
     @State private var model: LibraryViewModel?
     @State private var selection: Selection?
     @State private var showHidden = false
+    @State private var matchingSeries: LibrarySeries?
 
     enum Selection: Hashable {
         case series(String)
@@ -58,6 +59,12 @@ struct LibrarySplitView: View {
         .sheet(isPresented: $showHidden) {
             if let model {
                 HiddenSeriesListView()
+                    .environment(model)
+            }
+        }
+        .sheet(item: $matchingSeries) { series in
+            if let model {
+                SeriesMatchPickerView(series: series)
                     .environment(model)
             }
         }
@@ -119,6 +126,11 @@ struct LibrarySplitView: View {
                                 }
                                 .buttonStyle(.plain)
                                 .contextMenu {
+                                    Button {
+                                        matchingSeries = series
+                                    } label: {
+                                        Label("纠正匹配", systemImage: "magnifyingglass")
+                                    }
                                     Button(role: .destructive) {
                                         model.hide(series)
                                     } label: {

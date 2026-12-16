@@ -7,6 +7,7 @@ struct LibraryView: View {
     @Environment(SessionStore.self) private var session
     @State private var model: LibraryViewModel?
     @State private var showHidden = false
+    @State private var matchingSeries: LibrarySeries?
 
     var body: some View {
         Group {
@@ -53,6 +54,12 @@ struct LibraryView: View {
         .sheet(isPresented: $showHidden) {
             if let model {
                 HiddenSeriesListView()
+                    .environment(model)
+            }
+        }
+        .sheet(item: $matchingSeries) { series in
+            if let model {
+                SeriesMatchPickerView(series: series)
                     .environment(model)
             }
         }
@@ -139,6 +146,11 @@ struct LibraryView: View {
                         }
                         .buttonStyle(PressScaleButtonStyle())
                         .contextMenu {
+                            Button {
+                                matchingSeries = series
+                            } label: {
+                                Label("纠正匹配", systemImage: "magnifyingglass")
+                            }
                             Button(role: .destructive) {
                                 model.hide(series)
                             } label: {
