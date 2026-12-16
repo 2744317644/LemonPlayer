@@ -230,4 +230,4 @@
 
 | 2026-12-15 | 修复 | **播放页面板无法关闭**：控制层的全屏渐变背景参与点击，控制层可见时视频区域的单击到不了手势层，而关闭面板的逻辑正在手势层；打开面板又取消了自动隐藏，于是面板一直停留。改为背景不参与点击，并支持再点一次同一按钮收起；版本 2.1.3（build 23），tag `v2.1.3` | `Features/Player/PlayerView.swift`、Release `v2.1.3`（CI 全绿） | ✅ |
 
-| 2026-12-15 | M5 | **媒体库扫描规则与手动隐藏**：① 目录下已有视频时不再进入其子目录（`GuangyaFileService.subfoldersToScan`，+1 测试），避免特典映像被扫成剧集；② 可在详情页/长按海报「从媒体库隐藏」，按分组 key 持久化，重扫后仍隐藏，新增「已隐藏的番剧」列表可恢复（`LibraryViewModel.hide/unhide/unhideAll`、`HiddenSeriesListView`）。版本 2.2.0（build 24），tag `v2.2.0` | `GuangyaFileService.swift`、`Features/Library/**`、Release `v2.2.0` | 🟡 构建中 |
+| 2026-12-15 | M5 | **媒体库扫描规则与手动隐藏**：① 目录下已有视频时不再进入其子目录（`GuangyaFileService.subfoldersToScan`，+1 测试），避免特典映像被扫成剧集；② 可在详情页/长按海报「从媒体库隐藏」，按分组 key 持久化，重扫后仍隐藏，新增「已隐藏的番剧」列表可恢复（`LibraryViewModel.hide/unhide/unhideAll`、`HiddenSeriesListView`）。版本 2.2.0（build 24），tag `v2.2.0` | `GuangyaFileService.swift`、`Features/Library/**`、Release `v2.2.0`（CI 全绿） | ✅ |
