@@ -244,4 +244,4 @@
 
 | 2026-12-15 | 修复 | **「映像」不再单独作为附属目录依据**：剧场版常以「剧场版 ○○ 映像」命名，之前被 `isNoiseFolder` 判为特典目录而漏扫。改为弱关键词：只有同一名称里还有附属词（OP/ED/特典…）时才算附属目录（`OP映像`、`特典映像` 仍排除）；版本 2.3.3（build 30），tag `v2.3.3` | `SeriesFolderResolver.swift`、Release `v2.3.3`（CI 全绿） | ✅ |
 
-| 2026-12-15 | M5 | **按真实网盘目录校准媒体库规则**（只读列出约 210 个目录/440 个视频，用 App 同一套 Swift 规则离线演练）：① 已有视频的目录下只有发布目录/季目录才扫描（`SeriesFolderResolver.isSeparateRelease`），`谈话`、`吉他英雄之路` 等附属子目录不再成为独立番剧；② 标题候选评分排除「01-12TV全集+OAD+特典映像」这类发行信息；③ 集号支持 `EP.01` 开头与 `[11.5]`。测试 +4（145 用例）；版本 2.4.0（build 31），tag `v2.4.0` | `SeriesFolderResolver.swift`、`MediaNameParser.swift`、Release `v2.4.0` | 🟡 构建中 |
+| 2026-12-15 | M5 | **按真实网盘目录校准媒体库规则**（只读列出约 210 个目录/440 个视频，用 App 同一套 Swift 规则离线演练）：① 已有视频的目录下只有发布目录/季目录才扫描（`SeriesFolderResolver.isSeparateRelease`），`谈话`、`吉他英雄之路` 等附属子目录不再成为独立番剧；② 标题候选评分排除「01-12TV全集+OAD+特典映像」这类发行信息；③ 集号支持 `EP.01` 开头与 `[11.5]`。测试 +4（145 用例）；版本 2.4.0（build 31），tag `v2.4.0` | `SeriesFolderResolver.swift`、`MediaNameParser.swift`、Release `v2.4.0`（CI 全绿） | ✅ |
