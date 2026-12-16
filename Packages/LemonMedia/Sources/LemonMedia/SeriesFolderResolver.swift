@@ -47,7 +47,7 @@ public enum SeriesFolderResolver {
     }
 
     /// 分辨率/编码/语言之类的“包装目录”，也应向上取父目录。
-    private static func isQualityFolder(_ name: String) -> Bool {
+    public static func isQualityFolder(_ name: String) -> Bool {
         let lowered = name.lowercased()
         let qualityTokens = [
             "1080p", "720p", "2160p", "480p", "4k", "8bit", "10bit",

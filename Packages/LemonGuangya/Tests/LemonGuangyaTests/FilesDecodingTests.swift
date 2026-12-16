@@ -108,15 +108,16 @@ final class FilesDecodingTests: XCTestCase {
         }
     }
 
-    /// 目录里已经有视频时不再进入子目录（特典映像/字幕/字体等）。
-    func testSubfoldersSkippedWhenFolderHasVideo() {
+    /// 目录里已经有视频时只跳过附属子目录；第二季这类正片子目录仍要扫描。
+    func testOnlyExtrasSubfoldersSkippedWhenFolderHasVideo() {
         let video = GuangyaFile(id: "v", parentID: "p", name: "01.mkv", size: 1, kind: .video)
-        let audio = GuangyaFile(id: "a", parentID: "p", name: "01.flac", size: 1, kind: .audio)
         let extras = GuangyaFile(id: "f1", parentID: "p", name: "特典映像", size: 0, kind: .folder)
         let season = GuangyaFile(id: "f2", parentID: "p", name: "Season 2", size: 0, kind: .folder)
+        let isExtras: (String) -> Bool = { $0 == "特典映像" }
 
-        XCTAssertEqual(GuangyaFileService.subfoldersToScan(in: [video, extras]), [])
-        XCTAssertEqual(GuangyaFileService.subfoldersToScan(in: [audio, season]).map(\.id), ["f2"])
+        XCTAssertEqual(GuangyaFileService.subfoldersToScan(in: [video, extras, season], isExtrasFolder: isExtras).map(\.id), ["f2"])
+        // 父目录没有视频时所有子目录都扫描
+        XCTAssertEqual(GuangyaFileService.subfoldersToScan(in: [extras, season], isExtrasFolder: isExtras).map(\.id), ["f1", "f2"])
         XCTAssertEqual(GuangyaFileService.subfoldersToScan(in: []).count, 0)
     }
 }

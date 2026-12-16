@@ -86,7 +86,10 @@ final class LibraryViewModel {
         scanProgress = nil
         do {
             let media = try await session.authorized { token in
-                try await fileService.listAllMedia(accessToken: token)
+                try await fileService.listAllMedia(
+                    isExtrasFolder: { SeriesFolderResolver.isNoiseFolder($0) || SeriesFolderResolver.isQualityFolder($0) },
+                    accessToken: token
+                )
             }
             if Task.isCancelled {
                 phase = .idle

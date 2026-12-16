@@ -81,11 +81,14 @@ public struct GuangyaFileService: Sendable {
     }
 
     /// 递归扫描全盘：返回目录树节点 + 文件（媒体库刮削用）。
+    /// - Parameter isExtrasFolder: 判断子目录是否为附属目录（特典/字幕/字体/画质副本等）。
+    ///   父目录里已经有视频时，这类子目录不再扫描；其他子目录（其他番剧、第二季、OVA 等）照常扫描。
     public func listAllMedia(
         pageSize: Int = 100,
         maxPages: Int = 30,
         maxFolders: Int = 600,
         maxFiles: Int = 20000,
+        isExtrasFolder: @Sendable (String) -> Bool = { _ in false },
         accessToken: String
     ) async throws -> MediaScanResult {
         var folders: [GuangyaFile] = []
@@ -125,8 +128,9 @@ public struct GuangyaFileService: Sendable {
                 page += 1
             }
 
-            // 目录下已经有视频：它的子目录多半是特典/映像/字幕等附属内容，不再向下扫描
-            for folder in Self.subfoldersToScan(in: items) where folders.count < maxFolders {
+            // 目录下已经有视频：它的附属子目录（特典/映像/字幕/画质副本等）不再向下扫描
+            for folder in Self.subfoldersToScan(in: items, isExtrasFolder: isExtrasFolder)
+            where folders.count < maxFolders {
                 folders.append(folder)
                 queue.append(folder.id)
             }
@@ -137,11 +141,15 @@ public struct GuangyaFileService: Sendable {
         return MediaScanResult(folders: folders, files: files)
     }
 
-    /// 扫描到一个目录时，决定是否继续进入它的子目录：
-    /// 目录里已经有视频就不再往下扫（子目录通常是特典映像、字幕、字体等附属内容）。
-    public static func subfoldersToScan(in items: [GuangyaFile]) -> [GuangyaFile] {
+    /// 扫描到一个目录时，决定继续进入哪些子目录：
+    /// 目录里没有视频时全部进入；已经有视频时只跳过附属目录（特典映像、字幕、字体、画质副本等），
+    /// 其他子目录（另一部番剧、第二季、OVA）仍然要扫描，否则这些内容会从媒体库里消失。
+    public static func subfoldersToScan(
+        in items: [GuangyaFile],
+        isExtrasFolder: (String) -> Bool = { _ in false }
+    ) -> [GuangyaFile] {
         let hasVideo = items.contains { $0.kind == .video }
-        return hasVideo ? [] : items.filter(\.isFolder)
+        return items.filter { $0.isFolder && !(hasVideo && isExtrasFolder($0.name)) }
     }
 
     /// 全盘视频聚合：优先 `parentId:"*" + resType:1 + fileTypes:[2]`；
