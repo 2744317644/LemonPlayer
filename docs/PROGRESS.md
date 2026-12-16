@@ -242,4 +242,4 @@
 
 | 2026-12-15 | 修复 | **部分番剧从媒体库消失**：v2.2.0 的扫描规则「目录里已有视频就跳过全部子目录」把放在子目录里的番剧（同一目录下的另一部番剧、第二季、OVA）也跳过了。改为只跳过附属子目录（`isNoiseFolder` / `isQualityFolder` 判断目录名），其他子目录照常扫描（`listAllMedia(isExtrasFolder:)`）；版本 2.3.2（build 29），tag `v2.3.2` | `GuangyaFileService.swift`、`LibraryViewModel.swift`、Release `v2.3.2`（CI 全绿） | ✅ |
 
-| 2026-12-15 | 修复 | **「映像」不再单独作为附属目录依据**：剧场版常以「剧场版 ○○ 映像」命名，之前被 `isNoiseFolder` 判为特典目录而漏扫。改为弱关键词：只有同一名称里还有附属词（OP/ED/特典…）时才算附属目录（`OP映像`、`特典映像` 仍排除）；版本 2.3.3（build 30），tag `v2.3.3` | `SeriesFolderResolver.swift`、Release `v2.3.3` | 🟡 构建中 |
+| 2026-12-15 | 修复 | **「映像」不再单独作为附属目录依据**：剧场版常以「剧场版 ○○ 映像」命名，之前被 `isNoiseFolder` 判为特典目录而漏扫。改为弱关键词：只有同一名称里还有附属词（OP/ED/特典…）时才算附属目录（`OP映像`、`特典映像` 仍排除）；版本 2.3.3（build 30），tag `v2.3.3` | `SeriesFolderResolver.swift`、Release `v2.3.3`（CI 全绿） | ✅ |
