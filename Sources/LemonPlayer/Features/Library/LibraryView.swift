@@ -6,6 +6,7 @@ import LemonPersistence
 struct LibraryView: View {
     @Environment(SessionStore.self) private var session
     @State private var model: LibraryViewModel?
+    @State private var showHidden = false
 
     var body: some View {
         Group {
@@ -33,6 +34,11 @@ struct LibraryView: View {
                     } label: {
                         Label("重新扫描", systemImage: "arrow.clockwise")
                     }
+                    Button {
+                        showHidden = true
+                    } label: {
+                        Label("已隐藏的番剧（\(model?.hiddenSeries.count ?? 0)）", systemImage: "eye.slash")
+                    }
                     Button(role: .destructive) {
                         Task { await model?.clearAllCaches() }
                     } label: {
@@ -42,6 +48,12 @@ struct LibraryView: View {
                     Image(systemName: "ellipsis.circle")
                 }
                 .disabled(model?.phase == .scanning)
+            }
+        }
+        .sheet(isPresented: $showHidden) {
+            if let model {
+                HiddenSeriesListView()
+                    .environment(model)
             }
         }
         .task {
@@ -126,6 +138,13 @@ struct LibraryView: View {
                             posterCard(series)
                         }
                         .buttonStyle(PressScaleButtonStyle())
+                        .contextMenu {
+                            Button(role: .destructive) {
+                                model.hide(series)
+                            } label: {
+                                Label("从媒体库隐藏", systemImage: "eye.slash")
+                            }
+                        }
                     }
                 }
                 .padding(.horizontal)
@@ -319,6 +338,12 @@ struct SeriesDetailView: View {
                         } label: {
                             Label("恢复自动匹配", systemImage: "arrow.uturn.backward")
                         }
+                    }
+                    Button(role: .destructive) {
+                        model.hide(current)
+                        dismiss()
+                    } label: {
+                        Label("从媒体库隐藏", systemImage: "eye.slash")
                     }
                 } label: {
                     Image(systemName: "ellipsis.circle")

@@ -7,7 +7,7 @@
 
 | 编号 | 项目 | 命令 / 工作流 | 通过标准 | 最近结果 |
 |---|---|---|---|---|
-| A-01 | 包内单测（7 包 / 141 用例，1 skipped） | `scripts/wsl-test.sh` 或 CI `Package tests (Linux Swift 6.0)` | 全绿 | ✅ 2026-12-15 |
+| A-01 | 包内单测（7 包 / 142 用例，1 skipped） | `scripts/wsl-test.sh` 或 CI `Package tests (Linux Swift 6.0)` | 全绿 | ✅ 2026-12-15 |
 | A-02 | 模拟器构建（unsigned） | CI `build.yml` → Build for simulator | 成功 | ✅ 每次 push 绿 |
 | A-03 | 未签名 IPA | CI `build.yml` → Archive + Payload zip | 产出 `LemonPlayer-unsigned.ipa` | ✅ 17.58MB（v1.8.0） |
 | A-04 | Release 发布 | tag `v*` → `release.yml` | Release 附 IPA + SHA256 | ✅ v1.2.0–v1.8.0 |
@@ -51,6 +51,8 @@
 |---|---|---|
 | J-04a | 扫描网盘 | 有进度、可取消；完成后显示番剧海报墙 |
 | J-04b | NCOP/NCED | 不计入剧集 |
+| J-04g | 扫描规则 | 已有视频的目录不再扫描子目录（如「特典映像」里的视频不出现）；`Show/Season 1` 这类父目录无视频的结构仍能扫到 |
+| J-04h | 隐藏番剧 | 详情页「⋯」或长按海报选「从媒体库隐藏」后立即消失；重新扫描后仍隐藏；菜单「已隐藏的番剧」可取消隐藏 |
 | J-04c | 分集标题 | 显示 Bangumi 中文标题（缺失回退第 X 话） |
 | J-04d | 清除缓存 | 菜单可清媒体库 + Bangumi 匹配缓存；上次扫描时间清空 |
 | J-04e | 剧集播放 | 从详情页选集可连播 |

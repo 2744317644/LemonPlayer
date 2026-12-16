@@ -99,6 +99,7 @@ public struct GuangyaFileService: Sendable {
             guard visited.insert(parent).inserted else { continue }
 
             var page = 0
+            var items: [GuangyaFile] = []
             while page < maxPages {
                 let current: FileListPage
                 do {
@@ -119,22 +120,28 @@ public struct GuangyaFileService: Sendable {
                     break
                 }
 
-                for item in current.items {
-                    if item.isFolder {
-                        if folders.count < maxFolders {
-                            folders.append(item)
-                            queue.append(item.id)
-                        }
-                    } else if files.count < maxFiles {
-                        files.append(item)
-                    }
-                }
-
+                items.append(contentsOf: current.items)
                 if current.items.count < pageSize || files.count >= maxFiles { break }
                 page += 1
             }
+
+            // 目录下已经有视频：它的子目录多半是特典/映像/字幕等附属内容，不再向下扫描
+            for folder in Self.subfoldersToScan(in: items) where folders.count < maxFolders {
+                folders.append(folder)
+                queue.append(folder.id)
+            }
+            for item in items where !item.isFolder && files.count < maxFiles {
+                files.append(item)
+            }
         }
         return MediaScanResult(folders: folders, files: files)
+    }
+
+    /// 扫描到一个目录时，决定是否继续进入它的子目录：
+    /// 目录里已经有视频就不再往下扫（子目录通常是特典映像、字幕、字体等附属内容）。
+    public static func subfoldersToScan(in items: [GuangyaFile]) -> [GuangyaFile] {
+        let hasVideo = items.contains { $0.kind == .video }
+        return hasVideo ? [] : items.filter(\.isFolder)
     }
 
     /// 全盘视频聚合：优先 `parentId:"*" + resType:1 + fileTypes:[2]`；

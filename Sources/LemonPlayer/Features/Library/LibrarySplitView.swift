@@ -8,6 +8,7 @@ struct LibrarySplitView: View {
     @Environment(SessionStore.self) private var session
     @State private var model: LibraryViewModel?
     @State private var selection: Selection?
+    @State private var showHidden = false
 
     enum Selection: Hashable {
         case series(String)
@@ -25,6 +26,11 @@ struct LibrarySplitView: View {
                                 Task { await model?.scan() }
                             } label: {
                                 Label("重新扫描", systemImage: "arrow.clockwise")
+                            }
+                            Button {
+                                showHidden = true
+                            } label: {
+                                Label("已隐藏的番剧（\(model?.hiddenSeries.count ?? 0)）", systemImage: "eye.slash")
                             }
                             Button(role: .destructive) {
                                 Task { await model?.clearAllCaches() }
@@ -48,6 +54,12 @@ struct LibrarySplitView: View {
         }
         .onAppear {
             Task { await model?.loadRecent() }
+        }
+        .sheet(isPresented: $showHidden) {
+            if let model {
+                HiddenSeriesListView()
+                    .environment(model)
+            }
         }
     }
 
@@ -106,6 +118,13 @@ struct LibrarySplitView: View {
                                     seriesRow(series)
                                 }
                                 .buttonStyle(.plain)
+                                .contextMenu {
+                                    Button(role: .destructive) {
+                                        model.hide(series)
+                                    } label: {
+                                        Label("从媒体库隐藏", systemImage: "eye.slash")
+                                    }
+                                }
                             }
                         }
                     }

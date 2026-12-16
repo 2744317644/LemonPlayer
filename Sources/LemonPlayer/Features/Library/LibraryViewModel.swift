@@ -17,7 +17,13 @@ final class LibraryViewModel {
         case failed(String)
     }
 
+    /// 媒体库中可见的番剧（不含用户隐藏的）。
     private(set) var series: [LibrarySeries] = []
+    /// 被用户隐藏的番剧，可在这里恢复显示。
+    private(set) var hiddenSeries: [LibrarySeries] = []
+    /// 用户隐藏的番剧 id（按分组 key 持久化，重新扫描后仍然隐藏）。
+    private(set) var hiddenKeys: Set<String>
+    @ObservationIgnored private var allSeries: [LibrarySeries] = []
     private(set) var recent: [PlaybackProgress] = []
     private(set) var phase: Phase = .idle
     private(set) var statusMessage: String?
@@ -40,17 +46,19 @@ final class LibraryViewModel {
     @ObservationIgnored private var scanTask: Task<Void, Never>?
 
     private static let lastScanKey = "lemonplayer.library.lastScan"
+    private static let hiddenKeysKey = "lemonplayer.library.hiddenSeries"
 
     init(session: SessionStore) {
         self.session = session
         self.fileService = GuangyaFileService(identity: session.identity)
         self.lastScanAt = UserDefaults.standard.object(forKey: Self.lastScanKey) as? Date
+        hiddenKeys = Set(UserDefaults.standard.stringArray(forKey: Self.hiddenKeysKey) ?? [])
     }
 
     func loadCached() async {
-        let cached = await store.load()
-        if !cached.isEmpty {
-            series = cached
+        allSeries = await store.load()
+        applyHiddenFilter()
+        if !allSeries.isEmpty {
             phase = .loaded
         }
         await loadRecent()
@@ -87,7 +95,7 @@ final class LibraryViewModel {
                 return
             }
             // 根目录请求因网络问题失败时会被当作"没有文件"返回：不要用它覆盖已有的媒体库
-            if media.files.isEmpty, media.folders.isEmpty, !series.isEmpty {
+            if media.files.isEmpty, media.folders.isEmpty, !allSeries.isEmpty {
                 throw LemonError.unknown("扫描没有返回任何文件，已保留现有媒体库")
             }
 
@@ -146,7 +154,8 @@ final class LibraryViewModel {
                 return
             }
 
-            series = built
+            allSeries = built
+            applyHiddenFilter()
             await store.save(built)
             lastScanAt = Date()
             UserDefaults.standard.set(lastScanAt, forKey: Self.lastScanKey)
@@ -265,8 +274,39 @@ final class LibraryViewModel {
 
     func clearCache() async {
         await store.clear()
-        series = []
+        allSeries = []
+        applyHiddenFilter()
         phase = .idle
+    }
+
+    // MARK: - 隐藏番剧
+
+    /// 从媒体库隐藏（重新扫描后仍然隐藏，可在「已隐藏的番剧」里恢复）。
+    func hide(_ series: LibrarySeries) {
+        hiddenKeys.insert(series.id)
+        persistHiddenKeys()
+        applyHiddenFilter()
+    }
+
+    func unhide(_ series: LibrarySeries) {
+        hiddenKeys.remove(series.id)
+        persistHiddenKeys()
+        applyHiddenFilter()
+    }
+
+    func unhideAll() {
+        hiddenKeys.removeAll()
+        persistHiddenKeys()
+        applyHiddenFilter()
+    }
+
+    private func applyHiddenFilter() {
+        series = allSeries.filter { !hiddenKeys.contains($0.id) }
+        hiddenSeries = allSeries.filter { hiddenKeys.contains($0.id) }
+    }
+
+    private func persistHiddenKeys() {
+        UserDefaults.standard.set(hiddenKeys.sorted(), forKey: Self.hiddenKeysKey)
     }
 
     // MARK: - 手动纠正匹配
@@ -282,8 +322,8 @@ final class LibraryViewModel {
 
     /// 改指到指定 Bangumi 条目，并固定到匹配缓存（重新扫描不会丢失）。
     func rematch(seriesID: String, to subject: BangumiSubject) async {
-        guard let index = series.firstIndex(where: { $0.id == seriesID }) else { return }
-        let key = Self.cacheKey(for: series[index])
+        guard let index = allSeries.firstIndex(where: { $0.id == seriesID }) else { return }
+        let key = Self.cacheKey(for: allSeries[index])
         let titles = await Self.fetchEpisodeTitles(client: bangumi, subjectID: subject.id)
         let match = LibraryMatch(subject: subject, episodeTitles: titles)
         await matchCache.storeOverride(match, for: key)
@@ -295,8 +335,8 @@ final class LibraryViewModel {
 
     /// 撤销手动纠正，并立即重新自动匹配该条目。
     func restoreAutomaticMatch(seriesID: String) async {
-        guard let index = series.firstIndex(where: { $0.id == seriesID }) else { return }
-        let key = Self.cacheKey(for: series[index])
+        guard let index = allSeries.firstIndex(where: { $0.id == seriesID }) else { return }
+        let key = Self.cacheKey(for: allSeries[index])
         await matchCache.removeOverride(for: key)
         let match = await Self.autoMatch(
             title: key,
@@ -317,10 +357,11 @@ final class LibraryViewModel {
     }
 
     private func apply(_ match: LibraryMatch?, seriesID: String) async {
-        guard let index = series.firstIndex(where: { $0.id == seriesID }) else { return }
-        series[index] = LibraryScraper.applying(match, to: series[index])
-        series.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-        await store.save(series)
+        guard let index = allSeries.firstIndex(where: { $0.id == seriesID }) else { return }
+        allSeries[index] = LibraryScraper.applying(match, to: allSeries[index])
+        allSeries.sort { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        applyHiddenFilter()
+        await store.save(allSeries)
     }
 
     /// 清除媒体库缓存 + Bangumi 匹配缓存（下次扫描重新匹配）。
@@ -330,7 +371,8 @@ final class LibraryViewModel {
         await matchCache.clear()
         UserDefaults.standard.removeObject(forKey: Self.lastScanKey)
         lastScanAt = nil
-        series = []
+        allSeries = []
+        applyHiddenFilter()
         phase = .idle
         statusMessage = nil
     }
