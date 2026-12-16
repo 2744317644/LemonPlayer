@@ -18,6 +18,7 @@ struct PlaybackQueue: Identifiable, Hashable {
 
 struct BrowseView: View {
     @Environment(SessionStore.self) private var session
+    @Environment(AppNavigator.self) private var navigator
     @State private var model: BrowseViewModel?
     @State private var playing: PlaybackQueue?
 
@@ -37,6 +38,13 @@ struct BrowseView: View {
         }
         .navigationDestination(item: $playing) { queue in
             PlayerView(files: queue.files, startIndex: queue.startIndex)
+        }
+        .onChange(of: navigator.browseDestination) { _, destination in
+            // 媒体库「在网盘中查看」：切到本页后打开对应目录（置空以便下次同一目录也能触发）
+            guard let destination, let model else { return }
+            navigator.browseDestination = nil
+            playing = nil
+            Task { await model.navigate(toFolderID: destination.folderID, name: destination.folderName) }
         }
     }
 }
@@ -228,4 +236,5 @@ private struct SkeletonRow: View {
 #Preview {
     NavigationStack { BrowseView() }
         .environment(SessionStore())
+        .environment(AppNavigator())
 }

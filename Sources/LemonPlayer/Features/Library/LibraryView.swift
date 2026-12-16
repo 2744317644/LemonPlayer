@@ -5,6 +5,7 @@ import LemonPersistence
 
 struct LibraryView: View {
     @Environment(SessionStore.self) private var session
+    @Environment(AppNavigator.self) private var navigator
     @State private var model: LibraryViewModel?
     @State private var showHidden = false
     @State private var matchingSeries: LibrarySeries?
@@ -151,6 +152,11 @@ struct LibraryView: View {
                             } label: {
                                 Label("纠正匹配", systemImage: "magnifyingglass")
                             }
+                            Button {
+                                navigator.openFolder(series: series)
+                            } label: {
+                                Label("在网盘中查看", systemImage: "folder")
+                            }
                             Button(role: .destructive) {
                                 model.hide(series)
                             } label: {
@@ -273,6 +279,7 @@ struct LibraryView: View {
 struct SeriesDetailView: View {
     let series: LibrarySeries
     @Environment(LibraryViewModel.self) private var model
+    @Environment(AppNavigator.self) private var navigator
     @Environment(\.dismiss) private var dismiss
     @State private var queue: [GuangyaFile] = []
     @State private var startIndex = 0
@@ -344,6 +351,11 @@ struct SeriesDetailView: View {
                         showMatchPicker = true
                     } label: {
                         Label("纠正匹配", systemImage: "magnifyingglass")
+                    }
+                    Button {
+                        navigator.openFolder(series: current)
+                    } label: {
+                        Label("在网盘中查看", systemImage: "folder")
                     }
                     if hasOverride {
                         Button(role: .destructive) {

@@ -155,6 +155,13 @@ final class BrowseViewModel {
         await reload()
     }
 
+    /// 从媒体库「在网盘中查看」跳转：不知道完整的上级路径，面包屑按「根目录 → 目标目录」展示。
+    func navigate(toFolderID folderID: String, name: String) async {
+        loadGeneration += 1
+        crumbs = [Crumb(id: "", name: "根目录"), Crumb(id: folderID, name: name)]
+        await reload()
+    }
+
     func download(_ file: GuangyaFile) async {
         guard file.isPlayable else { return }
         do {

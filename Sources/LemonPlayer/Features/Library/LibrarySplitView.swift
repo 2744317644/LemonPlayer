@@ -6,6 +6,7 @@ import LemonPersistence
 /// iPad（regular 宽度）媒体库分栏：左侧番剧与继续观看，右侧详情/播放。
 struct LibrarySplitView: View {
     @Environment(SessionStore.self) private var session
+    @Environment(AppNavigator.self) private var navigator
     @State private var model: LibraryViewModel?
     @State private var selection: Selection?
     @State private var showHidden = false
@@ -130,6 +131,11 @@ struct LibrarySplitView: View {
                                         matchingSeries = series
                                     } label: {
                                         Label("纠正匹配", systemImage: "magnifyingglass")
+                                    }
+                                    Button {
+                                        navigator.openFolder(series: series)
+                                    } label: {
+                                        Label("在网盘中查看", systemImage: "folder")
                                     }
                                     Button(role: .destructive) {
                                         model.hide(series)

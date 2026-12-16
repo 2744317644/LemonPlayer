@@ -59,6 +59,8 @@ public struct LibrarySeries: Codable, Hashable, Sendable, Identifiable {
     public let episodes: [SeriesEpisode]
     /// 匹配时使用的本地标题（目录名/文件名解析结果），手动纠正以此为缓存 key。
     public let sourceTitle: String?
+    /// 番剧所在目录（扫描时由 `SeriesFolderResolver` 解析）；旧缓存可能没有。
+    public let seriesFolderID: String?
 
     public init(
         id: String,
@@ -68,7 +70,8 @@ public struct LibrarySeries: Codable, Hashable, Sendable, Identifiable {
         year: Int? = nil,
         score: Double? = nil,
         episodes: [SeriesEpisode],
-        sourceTitle: String? = nil
+        sourceTitle: String? = nil,
+        seriesFolderID: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -78,6 +81,12 @@ public struct LibrarySeries: Codable, Hashable, Sendable, Identifiable {
         self.score = score
         self.episodes = episodes
         self.sourceTitle = sourceTitle
+        self.seriesFolderID = seriesFolderID
+    }
+
+    /// 在网盘中打开的目录：优先番剧目录，旧缓存回退到第一集所在目录。
+    public var folderID: String? {
+        seriesFolderID ?? episodes.first?.parentID
     }
 }
 
@@ -209,6 +218,7 @@ public enum LibraryScraper {
             let title = matched?.title ?? group.title
             // id 固定用分组 key：两个分组匹配到同一 Bangumi 条目时 id 仍唯一
             let seriesID = group.key
+            let folderID = group.files.first { $0.seriesFolderID != nil }?.seriesFolderID
             results.append(
                 LibrarySeries(
                     id: seriesID,
@@ -218,7 +228,8 @@ public enum LibraryScraper {
                     year: matched?.year,
                     score: matched?.score,
                     episodes: episodes,
-                    sourceTitle: group.title
+                    sourceTitle: group.title,
+                    seriesFolderID: folderID
                 )
             )
         }
@@ -245,7 +256,8 @@ public enum LibraryScraper {
             year: match?.year,
             score: match?.score,
             episodes: episodes,
-            sourceTitle: series.sourceTitle
+            sourceTitle: series.sourceTitle,
+            seriesFolderID: series.seriesFolderID
         )
     }
 }

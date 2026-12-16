@@ -96,6 +96,11 @@ final class LibraryScraperTests: XCTestCase {
         }
         XCTAssertEqual(series.count, groups.count)
         XCTAssertEqual(Set(series.compactMap(\.sourceTitle)), Set(groups.map(\.title)))
+        // 记录番剧目录，供「在网盘中查看」跳转；没有目录的回退到文件所在目录
+        let byFolder = Dictionary(uniqueKeysWithValues: series.map { ($0.sourceTitle!, $0) })
+        XCTAssertEqual(byFolder["孤独摇滚！"]?.seriesFolderID, "dir")
+        XCTAssertNil(byFolder["Show"]?.seriesFolderID)
+        XCTAssertEqual(byFolder["Show"]?.folderID, "dir")
     }
 
     func testApplyingMatchReplacesMetadataAndKeepsEpisodes() {

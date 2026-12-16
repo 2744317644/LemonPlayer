@@ -1,4 +1,5 @@
 import SwiftUI
+import LemonMedia
 import LemonPlayback
 
 struct RootView: View {
@@ -91,20 +92,56 @@ struct LibraryTabRoot: View {
     }
 }
 
+enum AppTab: Hashable {
+    case browse
+    case library
+    case downloads
+    case settings
+}
+
+/// 「在网盘中查看」的目标目录（由网盘页消费后置空）。
+struct BrowseDestination: Equatable {
+    let folderID: String
+    let folderName: String
+
+    static func == (lhs: BrowseDestination, rhs: BrowseDestination) -> Bool {
+        lhs.folderID == rhs.folderID
+    }
+}
+
+/// 跨页面跳转：切换 Tab 并把目标目录交给网盘页。
+@MainActor
+@Observable
+final class AppNavigator {
+    var selectedTab: AppTab = .browse
+    var browseDestination: BrowseDestination?
+
+    /// 跳到网盘页并打开指定番剧所在的目录。
+    func openFolder(series: LibrarySeries) {
+        guard let folderID = series.folderID else { return }
+        browseDestination = BrowseDestination(folderID: folderID, folderName: series.sourceTitle ?? series.title)
+        selectedTab = .browse
+    }
+}
+
 struct MainTabView: View {
+    @State private var navigator = AppNavigator()
+
     var body: some View {
-        TabView {
+        TabView(selection: $navigator.selectedTab) {
             NavigationStack {
                 BrowseView()
             }
             .tabItem {
                 Label("网盘", systemImage: "externaldrive")
             }
+            .tag(AppTab.browse)
 
             LibraryTabRoot()
                 .tabItem {
                     Label("媒体库", systemImage: "rectangle.stack")
                 }
+                .tag(AppTab.library)
 
             NavigationStack {
                 DownloadsView()
@@ -112,6 +149,7 @@ struct MainTabView: View {
             .tabItem {
                 Label("下载", systemImage: "arrow.down.circle")
             }
+            .tag(AppTab.downloads)
 
             NavigationStack {
                 SettingsView()
@@ -119,8 +157,10 @@ struct MainTabView: View {
             .tabItem {
                 Label("设置", systemImage: "gearshape")
             }
+            .tag(AppTab.settings)
         }
         .tint(.yellow)
+        .environment(navigator)
     }
 }
 

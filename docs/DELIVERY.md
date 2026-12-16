@@ -1,8 +1,8 @@
-# LemonPlayer 交付说明（v2.2.2）
+# LemonPlayer 交付说明（v2.3.0）
 
-> 更新：2026-12-15 · 状态：**v2.2.2 已发布**（v2.2.1 + 海报卡片尺寸统一）
+> 更新：2026-12-15 · 状态：**v2.3.0 已发布**（媒体库可直接跳转到网盘对应目录）
 > 仓库：https://github.com/2744317644/LemonPlayer（public）
-> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.2.2
+> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.3.0
 
 ---
 
@@ -27,7 +27,7 @@ Swift / SwiftUI 原生 iOS 播放器：登录**光鸭云盘**后直接浏览、�
 | 内核/CI 调研 | `docs/tech/PLAYER_KERNEL.md`、`docs/tech/CI_BUILD.md` |
 | 安装说明 | `docs/INSTALL.md` |
 | 回归清单 | `docs/qa/REGRESSION.md` |
-| 可安装包 | GitHub Releases（v1.2.0–v2.2.2），附件未签名 IPA + SHA256 |
+| 可安装包 | GitHub Releases（v1.2.0–v2.3.0），附件未签名 IPA + SHA256 |
 | CI | `.github/workflows/build.yml`（单测 + 构建 + artifact）；`release.yml`（tag → Release） |
 
 ---
@@ -175,6 +175,10 @@ Step 0–10 全部完成，版本沿革：
 | 质量 | 7 个纯逻辑包 137 个单测（LemonMedia 50）；CI 模拟器构建与未签名 IPA 归档通过 |
 
 升级提示：升级前缓存的媒体库条目在重新扫描前做「纠正匹配」，下一次扫描后该纠正会失效（重新扫描一次即可避免）。
+
+## v2.3.0（2026-12-15）
+
+- 媒体库长按海报、详情页右上角「⋯」菜单新增「在网盘中查看」：切换到网盘页并打开该番剧所在的目录。面包屑显示为「根目录 → 番剧目录」，「返回上一级」回到根目录。
 
 ## v2.2.2 修复（2026-12-15）
 
