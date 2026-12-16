@@ -87,7 +87,8 @@ final class LibraryViewModel {
         do {
             let media = try await session.authorized { token in
                 try await fileService.listAllMedia(
-                    isExtrasFolder: { SeriesFolderResolver.isNoiseFolder($0) || SeriesFolderResolver.isQualityFolder($0) },
+                    // 目录里已有视频时：只把发布目录/季目录当作独立内容扫描，其余子目录视为附属内容
+                    isExtrasFolder: { !SeriesFolderResolver.isSeparateRelease($0) },
                     accessToken: token
                 )
             }

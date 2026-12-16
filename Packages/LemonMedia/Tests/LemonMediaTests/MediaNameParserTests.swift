@@ -17,6 +17,13 @@ final class MediaNameParserTests: XCTestCase {
         XCTAssertEqual(parsed.resolution, "1080p")
     }
 
+    /// 文件名开头的 "EP.01" 和小数集号 "[11.5]" 也要能识别。
+    func testEpisodeAtStartAndDecimal() {
+        XCTAssertEqual(MediaNameParser.parse("EP.01 橡皮／值日／鬼脸／百元.mkv").episode, 1)
+        XCTAssertEqual(MediaNameParser.parse("[DBD-Raws][孤独摇滚！][11.5][1080P].mkv").episode, 11)
+        XCTAssertEqual(MediaNameParser.parse("[DBD-Raws][孤独摇滚！][11][1080P].mkv").episode, 11)
+    }
+
     /// 方括号里的四位数年份不是集数。
     func testYearInBracketsIsNotEpisode() {
         XCTAssertNil(MediaNameParser.parse("[Group][Movie][2019][1080p].mkv").episode)

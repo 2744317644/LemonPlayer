@@ -229,7 +229,8 @@ public enum SeriesFolderResolver {
         return best ?? raw
     }
 
-    /// 括号候选评分：含中日文 > 含空格 > 更长，避免选到 DBD-Raws 这类组名。
+    /// 括号候选评分：含中日文 > 含空格 > 更长，避免选到 DBD-Raws 这类组名；
+    /// 「01-12TV全集+OAD+特典映像」这类发行信息不是标题，要扣分。
     private static func scoreTitleCandidate(_ candidate: String) -> Int {
         var score = candidate.count
         if candidate.range(of: #"\p{Han}"#, options: .regularExpression) != nil {
@@ -238,6 +239,39 @@ public enum SeriesFolderResolver {
         if candidate.contains(" ") {
             score += 5
         }
+        if candidate.range(of: #"\d+\s*-\s*\d+"#, options: .regularExpression) != nil {
+            score -= 40
+        }
+        if candidate.contains("+") {
+            score -= 20
+        }
+        let releaseWords = [
+            "全集", "特典", "映像", "外挂", "内封", "简繁", "字幕",
+            "TV", "OAD", "BDrip", "BDRip", "WEB", "HEVC", "FLAC", "MKV", "Ma10p",
+            "1080", "720", "2160", "480"
+        ]
+        for word in releaseWords where candidate.contains(word) {
+            score -= 15
+        }
         return score
+    }
+
+    /// 名称以发布信息的方括号开头并带有画质等标签的目录，是一个"完整的发布版本"。
+    public static func looksLikeReleaseFolder(_ name: String) -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespaces)
+        guard let first = trimmed.first, ["[", "【", "("].contains(first) else { return false }
+        let lower = trimmed.lowercased()
+        let tags = [
+            "1080p", "720p", "2160p", "480p", "ma10p", "10bit", "8bit", "bdrip",
+            "webrip", "web-dl", "bluray", "hevc", "x265", "x264", "flac"
+        ]
+        return tags.contains { lower.contains($0) }
+    }
+
+    /// 上级目录里已经有视频时，这个子目录是否仍应作为独立内容扫描：
+    /// 发布目录（`[字幕组] 标题 [1080p]`）和季目录（`Season 2` / `第二季`）要扫描；
+    /// `特典映像`、`谈话`、`PV`、`吉他英雄之路` 这类附属目录不扫描。
+    public static func isSeparateRelease(_ name: String) -> Bool {
+        looksLikeReleaseFolder(name) || isSeasonFolder(name)
     }
 }

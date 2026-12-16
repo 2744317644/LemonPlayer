@@ -1,8 +1,8 @@
-# LemonPlayer 交付说明（v2.3.3）
+# LemonPlayer 交付说明（v2.4.0）
 
-> 更新：2026-12-15 · 状态：**v2.3.3 已发布**（v2.3.2 + 「映像」不再单独作为排除依据）
+> 更新：2026-12-15 · 状态：**v2.4.0 已发布**（基于真实网盘目录校准的媒体库扫描与标题规则）
 > 仓库：https://github.com/2744317644/LemonPlayer（public）
-> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.3.3
+> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.4.0
 
 ---
 
@@ -27,7 +27,7 @@ Swift / SwiftUI 原生 iOS 播放器：登录**光鸭云盘**后直接浏览、�
 | 内核/CI 调研 | `docs/tech/PLAYER_KERNEL.md`、`docs/tech/CI_BUILD.md` |
 | 安装说明 | `docs/INSTALL.md` |
 | 回归清单 | `docs/qa/REGRESSION.md` |
-| 可安装包 | GitHub Releases（v1.2.0–v2.3.3），附件未签名 IPA + SHA256 |
+| 可安装包 | GitHub Releases（v1.2.0–v2.4.0），附件未签名 IPA + SHA256 |
 | CI | `.github/workflows/build.yml`（单测 + 构建 + artifact）；`release.yml`（tag → Release） |
 
 ---
@@ -175,6 +175,15 @@ Step 0–10 全部完成，版本沿革：
 | 质量 | 7 个纯逻辑包 137 个单测（LemonMedia 50）；CI 模拟器构建与未签名 IPA 归档通过 |
 
 升级提示：升级前缓存的媒体库条目在重新扫描前做「纠正匹配」，下一次扫描后该纠正会失效（重新扫描一次即可避免）。
+
+## v2.4.0（2026-12-15）
+
+基于一次真实网盘目录（约 210 个目录、440 个视频）逐项核对了媒体库的扫描与标题规则：
+
+- 已有视频的目录下，只有「发布目录」（`[字幕组] 标题 [1080p]`）和季目录会被扫描；`特典映像`、`谈话`、`PV`、`吉他英雄之路` 这类附属子目录不再被识别成独立番剧。
+- 目录名形如 `[字幕组][标题][01-12TV全集+OAD+特典映像][1080P]…` 时，标题取真正的番剧名，而不是「01-12TV全集+OAD+特典映像」。
+- 集号识别支持文件名开头的 `EP.01` 和小数集号 `[11.5]`。
+- 升级后请重新扫描一次媒体库。
 
 ## v2.3.3 修复（2026-12-15）
 

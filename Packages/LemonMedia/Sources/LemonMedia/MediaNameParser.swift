@@ -113,13 +113,14 @@ public enum MediaNameParser {
         if let match = name.firstMatch(of: /第\s?(\d{1,4})\s?[话話集]/) {
             return Int(match.1)
         }
-        // [01] / [02v2]；[2019] 这类年份方括号不算集数
-        for match in name.matches(of: /\[(\d{1,4})(?:v\d)?\]/) {
+        // [01] / [02v2] / [11.5]；[2019] 这类年份方括号不算集数
+        for match in name.matches(of: /\[(\d{1,4})(?:\.\d)?(?:v\d)?\]/) {
             if let value = Int(match.1), !(1900...2100).contains(value) {
                 return value
             }
         }
-        if let match = lower.firstMatch(of: /[ ._-]e(?:p)?[ ._-]?(\d{1,4})(?:[^0-9]|$)/) {
+        // "EP.01 xxx" / " - ep01" / " E01"；文件名开头的 EP 也算
+        if let match = lower.firstMatch(of: /(?:^|[ ._-])e(?:p)?[ ._-]?(\d{1,4})(?:[^0-9]|$)/) {
             return Int(match.1)
         }
         // 常见 " - 01" 形式

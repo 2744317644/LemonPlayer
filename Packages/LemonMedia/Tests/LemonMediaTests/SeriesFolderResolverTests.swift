@@ -69,6 +69,30 @@ final class SeriesFolderResolverTests: XCTestCase {
         XCTAssertFalse(SeriesFolderResolver.isNoiseFolder("别对映像研出手！"))
     }
 
+    /// 「01-12TV全集+OAD+特典映像」这类发行信息不是标题，应选真正的番剧名。
+    func testCleanTitleSkipsReleaseDescription() {
+        XCTAssertEqual(
+            SeriesFolderResolver.cleanTitle("[DBD-Raws][五等分的新娘＊][01-02全集+SP+特典映像][1080P][BDRip][HEVC-10bit][FLAC][简繁外挂][MKV]"),
+            "五等分的新娘＊"
+        )
+        XCTAssertEqual(
+            SeriesFolderResolver.cleanTitle("[DBD-Raws][约会大作战 第二季][01-10TV全集+OAD+特典映像][1080P][BDRip][HEVC-10bit][简繁外挂][FLAC][MKV]"),
+            "约会大作战 第二季"
+        )
+        XCTAssertEqual(SeriesFolderResolver.cleanTitle("[DBD-Raws][剧场版 BanG Dream! It's MyGO!!!!!][前篇+后篇][1080P][BDRip][FLAC][MKV]"), "剧场版 BanG Dream! It's MyGO!!!!!")
+    }
+
+    /// 上级目录已有视频时，只有发布目录/季目录才作为独立内容扫描。
+    func testSeparateReleaseDetection() {
+        XCTAssertTrue(SeriesFolderResolver.isSeparateRelease("[XKsub&VCB-Studio] 五等分の花嫁∬ [Ma10p_1080p]"))
+        XCTAssertTrue(SeriesFolderResolver.isSeparateRelease("Season 2"))
+        XCTAssertTrue(SeriesFolderResolver.isSeparateRelease("第二季"))
+        XCTAssertFalse(SeriesFolderResolver.isSeparateRelease("吉他英雄之路"))
+        XCTAssertFalse(SeriesFolderResolver.isSeparateRelease("谈话"))
+        XCTAssertFalse(SeriesFolderResolver.isSeparateRelease("特典映像"))
+        XCTAssertFalse(SeriesFolderResolver.isSeparateRelease("menu"))
+    }
+
     /// [NC-Raws] 是常见字幕组，"nc" 不能整词命中。
     func testNCRawsIsNotNoiseFile() {
         XCTAssertFalse(SeriesFolderResolver.isNoiseFile("[NC-Raws] Bocchi the Rock - 01 [1080p].mkv"))
