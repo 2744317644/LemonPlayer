@@ -100,6 +100,14 @@ final class SeriesFolderResolverTests: XCTestCase {
         XCTAssertTrue(SeriesFolderResolver.isNoiseFile("Show NCOP01.mkv"))
     }
 
+    /// 文件名带 SP 的（特别篇）算正片；只有目录名带 SP 才排除。
+    func testSPIsOnlyExcludedByFolderName() {
+        XCTAssertFalse(SeriesFolderResolver.isNoiseFile("[XKsub&VCB-Studio] Go-Toubun no Hanayome SP1 [01][Ma10p_1080p][x265_flac].mkv"))
+        XCTAssertFalse(SeriesFolderResolver.isNoiseFile("[DBD-Raws][Go-Toubun no Hanayome＊][SP][1080P].mkv"))
+        XCTAssertTrue(SeriesFolderResolver.isNoiseFolder("SPs"))
+        XCTAssertTrue(SeriesFolderResolver.isNoiseFolder("SP"))
+    }
+
     func testCleanTitle() {
         XCTAssertEqual(
             SeriesFolderResolver.cleanTitle("[Nekomoe kissaten&VCB-Studio] BanG Dream! It’s MyGO!!!!! [Ma10p_1080p]"),

@@ -155,15 +155,16 @@ public enum SeriesFolderResolver {
         }
         candidates.append(base)
 
-        // 注意：不能把 "nc" 放进整词匹配——字幕组 [NC-Raws] 会被整集误判为附属视频
+        // 注意：不能把 "nc" 放进整词匹配——字幕组 [NC-Raws] 会被整集误判为附属视频；
+        // "SP" 也不在这里：文件名带 SP 的多为特别篇正片，只在目录名带 SP（SPs/ 特典目录）时才排除
         let noise = Set([
             "ncop", "nced", "op", "ops", "ed", "eds", "pv", "cm",
-            "menu", "sp", "sps", "preview", "sample", "trailer", "teaser"
+            "menu", "preview", "sample", "trailer", "teaser"
         ])
 
         // NCOP01 / NCED02 / OP01 / NC01 这类"前缀+集序号"连写（区分 Opera 之类的普通单词）
         func isConnectedNoise(_ token: String) -> Bool {
-            for prefix in ["ncop", "nced", "op", "ed", "sp", "pv", "cm", "nc"] where token.hasPrefix(prefix) {
+            for prefix in ["ncop", "nced", "op", "ed", "pv", "cm", "nc"] where token.hasPrefix(prefix) {
                 let digits = token.dropFirst(prefix.count)
                 if !digits.isEmpty, digits.count <= 3, digits.allSatisfy(\.isNumber) {
                     return true

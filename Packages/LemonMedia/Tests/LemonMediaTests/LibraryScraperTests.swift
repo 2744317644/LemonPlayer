@@ -74,7 +74,7 @@ final class LibraryScraperTests: XCTestCase {
         XCTAssertTrue(SeriesFolderResolver.isNoiseFile("[NCED] 孤独摇滚!.mkv"))
         XCTAssertTrue(SeriesFolderResolver.isNoiseFile("OP01.mkv"))
         XCTAssertTrue(SeriesFolderResolver.isNoiseFile("ED02.mkv"))
-        XCTAssertTrue(SeriesFolderResolver.isNoiseFile("SP01 - Menu.mkv"))
+        XCTAssertTrue(SeriesFolderResolver.isNoiseFile("SP01 - Menu.mkv")) // 因 Menu 命中，而不是 SP
         XCTAssertFalse(SeriesFolderResolver.isNoiseFile("[DBD-Raws][孤独摇滚!][01][1080P].mkv"))
         XCTAssertFalse(SeriesFolderResolver.isNoiseFile("Sousou no Frieren - 03.mkv"))
     }

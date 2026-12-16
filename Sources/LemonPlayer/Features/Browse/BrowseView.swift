@@ -182,9 +182,9 @@ private struct BrowseContent: View {
             FileIconView(file: file)
 
             VStack(alignment: .leading, spacing: 3) {
+                // 发布名往往很长，允许换行显示而不是截断
                 Text(file.name)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
+                    .lineLimit(3)
                 Text(metadata(for: file))
                     .font(.caption)
                     .foregroundStyle(.secondary)
