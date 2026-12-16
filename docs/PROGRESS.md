@@ -246,4 +246,4 @@
 
 | 2026-12-15 | M5 | **按真实网盘目录校准媒体库规则**（只读列出约 210 个目录/440 个视频，用 App 同一套 Swift 规则离线演练）：① 已有视频的目录下只有发布目录/季目录才扫描（`SeriesFolderResolver.isSeparateRelease`），`谈话`、`吉他英雄之路` 等附属子目录不再成为独立番剧；② 标题候选评分排除「01-12TV全集+OAD+特典映像」这类发行信息；③ 集号支持 `EP.01` 开头与 `[11.5]`。测试 +4（145 用例）；版本 2.4.0（build 31），tag `v2.4.0` | `SeriesFolderResolver.swift`、`MediaNameParser.swift`、Release `v2.4.0`（CI 全绿） | ✅ |
 
-| 2026-12-15 | M5/M2 | **SP 规则与网盘长文件名**：① `isNoiseFile` 不再按文件名里的 SP 排除（特别篇正片），只保留目录名层面的 SP 排除（+1 测试）；② 网盘列表文件名由单行截断改为最多 3 行换行显示。版本 2.4.1（build 32），tag `v2.4.1` | `SeriesFolderResolver.swift`、`BrowseView.swift`、Release `v2.4.1` | 🟡 构建中 |
+| 2026-12-15 | M5/M2 | **SP 规则与网盘长文件名**：① `isNoiseFile` 不再按文件名里的 SP 排除（特别篇正片），只保留目录名层面的 SP 排除（+1 测试）；② 网盘列表文件名由单行截断改为最多 3 行换行显示。版本 2.4.1（build 32），tag `v2.4.1` | `SeriesFolderResolver.swift`、`BrowseView.swift`、Release `v2.4.1`（CI 全绿） | ✅ |
