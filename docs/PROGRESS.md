@@ -8,12 +8,12 @@
 
 | 项目 | 值 |
 |---|---|
-| 当前里程碑 | **v2.3.2 已发布（修复部分番剧从媒体库消失）** |
+| 当前里程碑 | **v2.3.3 已发布（「映像」不再单独排除）** |
 | 当前阶段目标 | 真机回归 v2.1.0：登录 → 网盘/播放/字幕 → 媒体库纠正匹配/离线海报 |
 | 整体进度 | M0-M7 ✅ · v1.0.0~v2.1.0 已出包 · Flutter 跨端版并行推进（Phase 0–3） |
 | 构建状态 | ✅ build CI 全绿；UI 模拟器工作流可跑 |
 | 单测覆盖率 | 7 个包 **142 个用例**（1 skipped） |
-| 最新产物 | Release `v2.3.2`：https://github.com/2744317644/LemonPlayer/releases/tag/v2.3.2 |
+| 最新产物 | Release `v2.3.3`：https://github.com/2744317644/LemonPlayer/releases/tag/v2.3.3 |
 | 下一步 | 真机回归 v2.1.2；决定媒体库扁平目录/季目录的分组规则（见 CODE_REVIEW 遗留项） |
 | 阻塞项 | MKV PiP/AirPlay P2 |
 
@@ -241,3 +241,5 @@
 | 2026-12-15 | 修复 | **海报墙同一行卡片错位**：标题单行/双行导致卡片高度不同，LazyVGrid 默认垂直居中使海报不在同一水平线上。标题改为固定占两行（`lineLimit(2, reservesSpace: true)`），网格单元顶部对齐；版本 2.3.1（build 28），tag `v2.3.1` | `Features/Library/LibraryView.swift`、Release `v2.3.1`（CI 全绿） | ✅ |
 
 | 2026-12-15 | 修复 | **部分番剧从媒体库消失**：v2.2.0 的扫描规则「目录里已有视频就跳过全部子目录」把放在子目录里的番剧（同一目录下的另一部番剧、第二季、OVA）也跳过了。改为只跳过附属子目录（`isNoiseFolder` / `isQualityFolder` 判断目录名），其他子目录照常扫描（`listAllMedia(isExtrasFolder:)`）；版本 2.3.2（build 29），tag `v2.3.2` | `GuangyaFileService.swift`、`LibraryViewModel.swift`、Release `v2.3.2`（CI 全绿） | ✅ |
+
+| 2026-12-15 | 修复 | **「映像」不再单独作为附属目录依据**：剧场版常以「剧场版 ○○ 映像」命名，之前被 `isNoiseFolder` 判为特典目录而漏扫。改为弱关键词：只有同一名称里还有附属词（OP/ED/特典…）时才算附属目录（`OP映像`、`特典映像` 仍排除）；版本 2.3.3（build 30），tag `v2.3.3` | `SeriesFolderResolver.swift`、Release `v2.3.3` | 🟡 构建中 |

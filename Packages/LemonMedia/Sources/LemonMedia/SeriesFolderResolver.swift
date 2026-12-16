@@ -28,9 +28,13 @@ public enum SeriesFolderResolver {
 
     /// 中文附属目录关键词（包含匹配）。
     private static let noiseChineseKeywords: [String] = [
-        "字体", "字幕", "特典", "映像", "番外", "原声", "画集", "周边", "歌词",
+        "字体", "字幕", "特典", "番外", "原声", "画集", "周边", "歌词",
         "歌詞", "预告", "花絮", "扫描", "扫图", "音乐", "菜单"
     ]
+
+    /// 只有和附属词同时出现才算附属目录的关键词（如「OP映像」）：
+    /// "映像"单独出现在标题里很常见（剧场版「○○ 映像」、番剧名「映像研には手を出すな！」），不能据此排除。
+    private static let weakNoiseChineseKeywords: [String] = ["映像"]
 
     /// 中文关键词之外的"包装词"（如「字幕文件夹」），出现时不影响附属目录判定。
     private static let fillerTokens: Set<String> = ["文件夹", "文件", "目录"]
@@ -74,12 +78,24 @@ public enum SeriesFolderResolver {
         guard !trimmed.isEmpty else { return false }
 
         // 中文关键词按子串匹配：去掉关键词后只剩分隔符/序号/附属词时才算附属目录，
-        // 避免「映像研には手を出すな！」这类含"映像"的番剧名被误判
+        // 避免番剧名里恰好含有这些字样时被误判
         var rest = trimmed
         var matchedKeyword = false
         for keyword in noiseChineseKeywords where rest.contains(keyword) {
             matchedKeyword = true
             rest = rest.replacingOccurrences(of: keyword, with: " ")
+        }
+        let strongKeywordMatched = matchedKeyword
+        for keyword in weakNoiseChineseKeywords where rest.contains(keyword) {
+            // 弱关键词：同一名称里还带有附属词（OP/ED/特典…）时才算附属目录
+            let remainder = rest.replacingOccurrences(of: keyword, with: " ")
+            let remainderTokens = remainder
+                .split { !$0.isLetter && !$0.isNumber }
+                .map { $0.lowercased() }
+            if strongKeywordMatched || remainderTokens.contains(where: { noiseTokens.contains($0) }) {
+                matchedKeyword = true
+                rest = remainder
+            }
         }
         let restTokens = rest
             .split { !$0.isLetter && !$0.isNumber }

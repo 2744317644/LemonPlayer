@@ -63,6 +63,8 @@ final class SeriesFolderResolverTests: XCTestCase {
         XCTAssertTrue(SeriesFolderResolver.isNoiseFolder("字幕文件夹"))
         XCTAssertTrue(SeriesFolderResolver.isNoiseFolder("特典映像"))
         XCTAssertTrue(SeriesFolderResolver.isNoiseFolder("OP 映像"))
+        // "映像"不能单独作为排除依据：剧场版常用它命名
+        XCTAssertFalse(SeriesFolderResolver.isNoiseFolder("剧场版 莉可丽丝 映像"))
         XCTAssertFalse(SeriesFolderResolver.isNoiseFolder("映像研には手を出すな！"))
         XCTAssertFalse(SeriesFolderResolver.isNoiseFolder("别对映像研出手！"))
     }
