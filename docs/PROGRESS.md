@@ -8,12 +8,12 @@
 
 | 项目 | 值 |
 |---|---|
-| 当前里程碑 | **v2.3.0 已发布（媒体库可跳转到网盘对应目录）** |
+| 当前里程碑 | **v2.3.1 已发布（海报墙同一行卡片对齐）** |
 | 当前阶段目标 | 真机回归 v2.1.0：登录 → 网盘/播放/字幕 → 媒体库纠正匹配/离线海报 |
 | 整体进度 | M0-M7 ✅ · v1.0.0~v2.1.0 已出包 · Flutter 跨端版并行推进（Phase 0–3） |
 | 构建状态 | ✅ build CI 全绿；UI 模拟器工作流可跑 |
 | 单测覆盖率 | 7 个包 **142 个用例**（1 skipped） |
-| 最新产物 | Release `v2.3.0`：https://github.com/2744317644/LemonPlayer/releases/tag/v2.3.0 |
+| 最新产物 | Release `v2.3.1`：https://github.com/2744317644/LemonPlayer/releases/tag/v2.3.1 |
 | 下一步 | 真机回归 v2.1.2；决定媒体库扁平目录/季目录的分组规则（见 CODE_REVIEW 遗留项） |
 | 阻塞项 | MKV PiP/AirPlay P2 |
 
@@ -236,4 +236,6 @@
 
 | 2026-12-15 | 修复 | **媒体库海报大小不一致**：封面长宽比不同时按 `.fit` 渲染会在卡片里留下大小不一的空白。`PosterImage` 的 fill 模式改为「透明底 + 叠加铺满图」，尺寸完全由父视图决定并裁掉溢出；海报墙、详情页、纠正匹配列表、已隐藏列表统一按 2:3 铺满。版本 2.2.2（build 26），tag `v2.2.2` | `Common/PosterImage.swift`、`Features/Library/**`、Release `v2.2.2`（CI 全绿） | ✅ |
 
-| 2026-12-15 | M5 | **媒体库跳转网盘目录**：长按海报与详情页「⋯」菜单新增「在网盘中查看」，`AppNavigator`（Tab 选中 + 目标目录）切到网盘页并由 `BrowseViewModel.navigate` 打开目录（面包屑按「根目录 → 番剧目录」展示）；`LibrarySeries` 新增 `seriesFolderID`（旧缓存回退到第一集所在目录）。版本 2.3.0（build 27），tag `v2.3.0` | `App/RootView.swift`、`Features/Browse/**`、`Features/Library/**`、Release `v2.3.0` | 🟡 构建中 |
+| 2026-12-15 | M5 | **媒体库跳转网盘目录**：长按海报与详情页「⋯」菜单新增「在网盘中查看」，`AppNavigator`（Tab 选中 + 目标目录）切到网盘页并由 `BrowseViewModel.navigate` 打开目录（面包屑按「根目录 → 番剧目录」展示）；`LibrarySeries` 新增 `seriesFolderID`（旧缓存回退到第一集所在目录）。版本 2.3.0（build 27），tag `v2.3.0` | `App/RootView.swift`、`Features/Browse/**`、`Features/Library/**`、Release `v2.3.0`（CI 全绿） | ✅ |
+
+| 2026-12-15 | 修复 | **海报墙同一行卡片错位**：标题单行/双行导致卡片高度不同，LazyVGrid 默认垂直居中使海报不在同一水平线上。标题改为固定占两行（`lineLimit(2, reservesSpace: true)`），网格单元顶部对齐；版本 2.3.1（build 28），tag `v2.3.1` | `Features/Library/LibraryView.swift`、Release `v2.3.1` | 🟡 构建中 |

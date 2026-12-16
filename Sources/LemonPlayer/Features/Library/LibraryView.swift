@@ -137,7 +137,7 @@ struct LibraryView: View {
                     caption: model.lastScanAt.map { "上次扫描 " + $0.formatted(.relative(presentation: .named)) }
                 )
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 12)], spacing: 16) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 12, alignment: .top)], spacing: 16) {
                     ForEach(model.series) { series in
                         NavigationLink {
                             SeriesDetailView(series: series)
@@ -265,8 +265,9 @@ struct LibraryView: View {
 
             Text(series.title)
                 .font(.footnote.weight(.medium))
-                .lineLimit(2)
+                .lineLimit(2, reservesSpace: true)
                 .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
 
             Text([series.year.map(String.init), "\(series.episodes.count) 集"].compactMap { $0 }.joined(separator: " · "))
                 .font(.caption2)
