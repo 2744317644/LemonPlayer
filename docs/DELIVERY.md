@@ -1,8 +1,8 @@
-# LemonPlayer 交付说明（v2.4.1）
+# LemonPlayer 交付说明（v2.5.0）
 
-> 更新：2026-12-15 · 状态：**v2.4.1 已发布**（v2.4.0 + SP 文件不再排除、网盘长文件名换行显示）
+> 更新：2026-12-15 · 状态：**v2.5.0 已发布**（网盘页：加载转圈、左滑返回、常驻搜索框）
 > 仓库：https://github.com/2744317644/LemonPlayer（public）
-> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.4.1
+> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.5.0
 
 ---
 
@@ -27,7 +27,7 @@ Swift / SwiftUI 原生 iOS 播放器：登录**光鸭云盘**后直接浏览、�
 | 内核/CI 调研 | `docs/tech/PLAYER_KERNEL.md`、`docs/tech/CI_BUILD.md` |
 | 安装说明 | `docs/INSTALL.md` |
 | 回归清单 | `docs/qa/REGRESSION.md` |
-| 可安装包 | GitHub Releases（v1.2.0–v2.4.1），附件未签名 IPA + SHA256 |
+| 可安装包 | GitHub Releases（v1.2.0–v2.5.0），附件未签名 IPA + SHA256 |
 | CI | `.github/workflows/build.yml`（单测 + 构建 + artifact）；`release.yml`（tag → Release） |
 
 ---
@@ -42,7 +42,7 @@ Swift / SwiftUI 原生 iOS 播放器：登录**光鸭云盘**后直接浏览、�
 | 浏览器授权页兜底 | ✅ | 显示/复制设备码，一键打开授权页 |
 | Token 直登 | ✅ | 粘贴 JWT，`/user/me` 探测后落库（临时联调通道） |
 | 登录态持久化 / 自动刷新 | ✅ | Keychain + single-flight refresh + 内存兜底 |
-| 目录浏览（分页/面包屑/排序/搜索） | ✅ | 光鸭无服务端搜索，采用当前目录本地过滤 |
+| 目录浏览（分页/面包屑/排序/搜索） | ✅ | 光鸭无服务端搜索，采用当前目录本地过滤；搜索框常驻列表上方，支持左滑返回上一级 |
 | 直链流播 + 失效自动重取 | ✅ | `get_res_download_url`，403/播放失败刷新 token 重取并 seek 回原位置 |
 | MKV / HEVC / DTS 全格式 | ✅ | MobileVLCKit 3.7.5 |
 | 外挂字幕自动匹配 | ✅ | 同名规范化 + 集号校验 + 语言后缀 + 格式优先级 |
@@ -175,6 +175,13 @@ Step 0–10 全部完成，版本沿革：
 | 质量 | 7 个纯逻辑包 137 个单测（LemonMedia 50）；CI 模拟器构建与未签名 IPA 归档通过 |
 
 升级提示：升级前缓存的媒体库条目在重新扫描前做「纠正匹配」，下一次扫描后该纠正会失效（重新扫描一次即可避免）。
+
+## v2.5.0（2026-12-15）
+
+- 网盘页：
+  - 进入目录时先显示转圈的加载指示，不再先出现占位行再刷新成真实内容
+  - 新增从左边缘右滑返回上一级（目录切换没有页面转场，系统自带的返回手势原本不生效）
+  - 搜索框常驻在列表上方，不再需要下拉才出现
 
 ## v2.4.1（2026-12-15）
 

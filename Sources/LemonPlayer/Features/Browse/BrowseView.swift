@@ -54,12 +54,88 @@ private struct BrowseContent: View {
     @Binding var playing: PlaybackQueue?
 
     var body: some View {
-        List {
+        VStack(spacing: 0) {
+            searchField
+
             if model.phase == .loading && model.items.isEmpty {
-                ForEach(0..<8, id: \.self) { _ in
-                    SkeletonRow()
-                }
+                // 进入目录后先转圈，而不是先显示占位行再刷新
+                Spacer()
+                ProgressView()
+                Spacer()
             } else {
+                list
+            }
+        }
+        .simultaneousGesture(swipeBackGesture)
+        .navigationTitle(model.currentFolderName)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    ForEach(BrowseViewModel.SortOption.allCases) { option in
+                        Button {
+                            Task { await model.changeSort(option) }
+                        } label: {
+                            if option == model.sort {
+                                Label(option.title, systemImage: "checkmark")
+                            } else {
+                                Text(option.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down.circle")
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Task { await model.reload() }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+            }
+        }
+    }
+
+    /// 搜索框常驻在列表上方，不需要下拉才出现。
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass")
+                .foregroundStyle(.secondary)
+            TextField("搜索当前目录", text: $model.searchText)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            if !model.searchText.isEmpty {
+                Button {
+                    model.searchText = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill")
+                        .foregroundStyle(.secondary)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("清除搜索")
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+        .padding(.horizontal)
+        .padding(.vertical, 6)
+    }
+
+    /// 从左边缘右滑返回上一级：目录切换没有页面转场，系统自带的返回手势不会生效。
+    private var swipeBackGesture: some Gesture {
+        DragGesture(minimumDistance: 24, coordinateSpace: .global)
+            .onEnded { value in
+                guard model.canGoUp,
+                      value.startLocation.x < 44,
+                      value.translation.width > 80,
+                      abs(value.translation.height) < 60 else { return }
+                Task { await model.goUp() }
+            }
+    }
+
+    private var list: some View {
+        List {
                 if model.canGoUp {
                     Button {
                         Task { await model.goUp() }
@@ -134,37 +210,8 @@ private struct BrowseContent: View {
                         description: Text(model.searchText.isEmpty ? "这个目录里没有文件" : "换个关键词试试")
                     )
                 }
-            }
         }
         .refreshable { await model.reload() }
-        .searchable(text: $model.searchText, prompt: "搜索当前目录")
-        .navigationTitle(model.currentFolderName)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    ForEach(BrowseViewModel.SortOption.allCases) { option in
-                        Button {
-                            Task { await model.changeSort(option) }
-                        } label: {
-                            if option == model.sort {
-                                Label(option.title, systemImage: "checkmark")
-                            } else {
-                                Text(option.title)
-                            }
-                        }
-                    }
-                } label: {
-                    Image(systemName: "arrow.up.arrow.down.circle")
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task { await model.reload() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
-                }
-            }
-        }
     }
 
     private func open(_ file: GuangyaFile) {
@@ -214,23 +261,6 @@ private struct BrowseContent: View {
 
 private extension String {
     var nonEmpty: String? { isEmpty ? nil : self }
-}
-
-/// 首次加载的占位行（配合 .redacted）。
-private struct SkeletonRow: View {
-    var body: some View {
-        HStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 6)
-                .fill(Color.secondary.opacity(0.18))
-                .frame(width: 28, height: 28)
-            VStack(alignment: .leading, spacing: 6) {
-                Capsule().fill(Color.secondary.opacity(0.18)).frame(width: 180, height: 12)
-                Capsule().fill(Color.secondary.opacity(0.18)).frame(width: 90, height: 10)
-            }
-            Spacer()
-        }
-        .padding(.vertical, 4)
-    }
 }
 
 #Preview {
