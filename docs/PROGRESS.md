@@ -248,6 +248,6 @@
 
 | 2026-12-15 | M5/M2 | **SP 规则与网盘长文件名**：① `isNoiseFile` 不再按文件名里的 SP 排除（特别篇正片），只保留目录名层面的 SP 排除（+1 测试）；② 网盘列表文件名由单行截断改为最多 3 行换行显示。版本 2.4.1（build 32），tag `v2.4.1` | `SeriesFolderResolver.swift`、`BrowseView.swift`、Release `v2.4.1`（CI 全绿） | ✅ |
 
-| 2026-12-15 | A3 | **网盘页三项体验**：① 进入目录时用 `ProgressView` 转圈，替换掉先显示骨架行再刷新的做法（移除 `SkeletonRow`）；② 新增左边缘右滑返回上一级（`swipeBackGesture`，目录切换无页面转场所以系统手势不生效）；③ `.searchable` 改为常驻在列表上方的搜索框（带清除按钮）。版本 2.5.0（build 33），tag `v2.5.0` | `Features/Browse/BrowseView.swift`、Release `v2.5.0` | 🟡 构建中 |
+| 2026-12-15 | A3 | **网盘页三项体验**：① 进入目录时用 `ProgressView` 转圈，替换掉先显示骨架行再刷新的做法（移除 `SkeletonRow`）；② 新增左边缘右滑返回上一级（`swipeBackGesture`，目录切换无页面转场所以系统手势不生效）；③ `.searchable` 改为常驻在列表上方的搜索框（带清除按钮）。版本 2.5.0（build 33），tag `v2.5.0` | `Features/Browse/BrowseView.swift`、Release `v2.5.0`（CI 全绿） | ✅ |
 
 | 2026-12-15 | UX | **同类体验问题清理**：网盘页加入下载/点击不支持的文件类型改为底部提示（原来没有任何反馈，`download` 失败会写诊断日志）；搜索时滚动列表自动收起键盘；媒体库海报墙支持下拉重新扫描 | `Features/Browse/**`、`Features/Library/LibraryView.swift` | ✅ |
