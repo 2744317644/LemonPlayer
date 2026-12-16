@@ -327,6 +327,12 @@ private struct PlayerContent: View {
 
     private func openPanel(_ panel: PlayerPanel) {
         hideTask?.cancel()
+        // 再次点击同一个按钮：收起面板
+        if activePanel == panel {
+            activePanel = nil
+            scheduleHide()
+            return
+        }
         // 不包 withAnimation：避免视频层跟随布局动画出现“放大/缩放”
         activePanel = panel
     }
@@ -437,6 +443,9 @@ private struct PlayerContent: View {
                 endPoint: .bottom
             )
             .ignoresSafeArea()
+            // 背景只是装饰，不参与点击：否则控制层可见时视频区域的单击会被它吞掉，
+            // 手势层收不到，面板无法通过点击空白处关闭
+            .allowsHitTesting(false)
         )
         .opacity(showControls ? 1 : 0)
         .animation(.easeInOut(duration: 0.2), value: showControls)
