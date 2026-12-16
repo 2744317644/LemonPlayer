@@ -234,4 +234,4 @@
 
 | 2026-12-15 | M5 | 媒体库长按海报直接提供「纠正匹配」「从媒体库隐藏」（iPhone 海报墙与 iPad 侧栏列表），纠正匹配以 `.sheet(item:)` 从列表页直接弹出；版本 2.2.1（build 25），tag `v2.2.1` | `Features/Library/LibraryView.swift`、`LibrarySplitView.swift`、Release `v2.2.1`（CI 全绿） | ✅ |
 
-| 2026-12-15 | 修复 | **媒体库海报大小不一致**：封面长宽比不同时按 `.fit` 渲染会在卡片里留下大小不一的空白。`PosterImage` 的 fill 模式改为「透明底 + 叠加铺满图」，尺寸完全由父视图决定并裁掉溢出；海报墙、详情页、纠正匹配列表、已隐藏列表统一按 2:3 铺满。版本 2.2.2（build 26），tag `v2.2.2` | `Common/PosterImage.swift`、`Features/Library/**`、Release `v2.2.2` | 🟡 构建中 |
+| 2026-12-15 | 修复 | **媒体库海报大小不一致**：封面长宽比不同时按 `.fit` 渲染会在卡片里留下大小不一的空白。`PosterImage` 的 fill 模式改为「透明底 + 叠加铺满图」，尺寸完全由父视图决定并裁掉溢出；海报墙、详情页、纠正匹配列表、已隐藏列表统一按 2:3 铺满。版本 2.2.2（build 26），tag `v2.2.2` | `Common/PosterImage.swift`、`Features/Library/**`、Release `v2.2.2`（CI 全绿） | ✅ |
