@@ -261,6 +261,7 @@ struct LibraryView: View {
 struct SeriesDetailView: View {
     let series: LibrarySeries
     @Environment(LibraryViewModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     @State private var queue: [GuangyaFile] = []
     @State private var startIndex = 0
     @State private var showPlayer = false
