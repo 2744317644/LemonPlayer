@@ -240,4 +240,4 @@
 
 | 2026-12-15 | 修复 | **海报墙同一行卡片错位**：标题单行/双行导致卡片高度不同，LazyVGrid 默认垂直居中使海报不在同一水平线上。标题改为固定占两行（`lineLimit(2, reservesSpace: true)`），网格单元顶部对齐；版本 2.3.1（build 28），tag `v2.3.1` | `Features/Library/LibraryView.swift`、Release `v2.3.1`（CI 全绿） | ✅ |
 
-| 2026-12-15 | 修复 | **部分番剧从媒体库消失**：v2.2.0 的扫描规则「目录里已有视频就跳过全部子目录」把放在子目录里的番剧（同一目录下的另一部番剧、第二季、OVA）也跳过了。改为只跳过附属子目录（`isNoiseFolder` / `isQualityFolder` 判断目录名），其他子目录照常扫描（`listAllMedia(isExtrasFolder:)`）；版本 2.3.2（build 29），tag `v2.3.2` | `GuangyaFileService.swift`、`LibraryViewModel.swift`、Release `v2.3.2` | 🟡 构建中 |
+| 2026-12-15 | 修复 | **部分番剧从媒体库消失**：v2.2.0 的扫描规则「目录里已有视频就跳过全部子目录」把放在子目录里的番剧（同一目录下的另一部番剧、第二季、OVA）也跳过了。改为只跳过附属子目录（`isNoiseFolder` / `isQualityFolder` 判断目录名），其他子目录照常扫描（`listAllMedia(isExtrasFolder:)`）；版本 2.3.2（build 29），tag `v2.3.2` | `GuangyaFileService.swift`、`LibraryViewModel.swift`、Release `v2.3.2`（CI 全绿） | ✅ |
