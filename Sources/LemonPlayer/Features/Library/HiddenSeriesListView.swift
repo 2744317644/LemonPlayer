@@ -15,7 +15,7 @@ struct HiddenSeriesListView: View {
                 }
                 ForEach(model.hiddenSeries) { series in
                     HStack(spacing: 12) {
-                        PosterImage(url: series.coverURL.flatMap { URL(string: $0) }) {
+                        PosterImage(url: series.coverURL.flatMap { URL(string: $0) }, contentMode: .fill) {
                             PosterPlaceholder(title: series.title)
                         }
                         .frame(width: 30, height: 44)

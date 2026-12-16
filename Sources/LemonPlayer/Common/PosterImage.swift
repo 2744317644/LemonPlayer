@@ -13,10 +13,17 @@ struct PosterImage<Placeholder: View>: View {
     var body: some View {
         Group {
             if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: contentMode)
-                    .transition(.opacity)
+                if contentMode == .fill {
+                    // 铺满父视图给定的尺寸并裁掉溢出部分：海报长宽比各不相同时，卡片大小仍然一致
+                    Color.clear
+                        .overlay(Image(uiImage: image).resizable().scaledToFill())
+                        .transition(.opacity)
+                } else {
+                    Image(uiImage: image)
+                        .resizable()
+                        .aspectRatio(contentMode: contentMode)
+                        .transition(.opacity)
+                }
             } else {
                 placeholder()
             }

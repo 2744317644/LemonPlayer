@@ -250,7 +250,7 @@ struct LibraryView: View {
 
     private func posterCard(_ series: LibrarySeries) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            PosterImage(url: series.coverURL.flatMap { URL(string: $0) }) {
+            PosterImage(url: series.coverURL.flatMap { URL(string: $0) }, contentMode: .fill) {
                 PosterPlaceholder(title: series.title)
             }
             .aspectRatio(2.0 / 3.0, contentMode: .fit)
@@ -392,7 +392,7 @@ struct SeriesDetailView: View {
     @ViewBuilder
     private var poster: some View {
         if let raw = current.coverURL, let url = URL(string: raw) {
-            PosterImage(url: url) {
+            PosterImage(url: url, contentMode: .fill) {
                 PosterPlaceholder(title: current.title)
             }
         } else {

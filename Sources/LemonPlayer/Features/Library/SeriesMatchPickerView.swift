@@ -63,7 +63,7 @@ struct SeriesMatchPickerView: View {
 
     private func row(_ subject: BangumiSubject) -> some View {
         HStack(spacing: 12) {
-            PosterImage(url: subject.coverURL) {
+            PosterImage(url: subject.coverURL, contentMode: .fill) {
                 Color.secondary.opacity(0.2)
             }
             .frame(width: 36, height: 50)
