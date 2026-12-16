@@ -162,8 +162,10 @@ final class BrowseViewModel {
         await reload()
     }
 
-    func download(_ file: GuangyaFile) async {
-        guard file.isPlayable else { return }
+    /// 加入下载队列；返回是否成功（界面据此给出提示）。
+    @discardableResult
+    func download(_ file: GuangyaFile) async -> Bool {
+        guard file.isPlayable else { return false }
         do {
             let link = try await session.authorized { token in
                 try await service.playbackURL(fileID: file.id, accessToken: token)
@@ -175,8 +177,11 @@ final class BrowseViewModel {
                 url: link.url,
                 headers: link.headers
             )
+            return true
         } catch {
-            // 下载失败不阻塞浏览；可在下载页重试
+            let lemon = LemonError.wrap(error)
+            await DiagnosticsCenter.shared.log(lemon, category: "download")
+            return false
         }
     }
 

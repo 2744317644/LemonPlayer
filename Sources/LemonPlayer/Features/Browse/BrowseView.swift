@@ -52,6 +52,8 @@ struct BrowseView: View {
 private struct BrowseContent: View {
     @Bindable var model: BrowseViewModel
     @Binding var playing: PlaybackQueue?
+    @State private var toast: String?
+    @State private var toastTask: Task<Void, Never>?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -67,6 +69,19 @@ private struct BrowseContent: View {
             }
         }
         .simultaneousGesture(swipeBackGesture)
+        .overlay(alignment: .bottom) {
+            if let toast {
+                Text(toast)
+                    .font(.footnote)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.black.opacity(0.75), in: Capsule())
+                    .padding(.bottom, 24)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.2), value: toast)
         .navigationTitle(model.currentFolderName)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -96,6 +111,17 @@ private struct BrowseContent: View {
         }
     }
 
+    /// 底部短暂提示（加入下载、暂不支持的文件类型等）。
+    private func showToast(_ text: String) {
+        toastTask?.cancel()
+        toast = text
+        toastTask = Task {
+            try? await Task.sleep(for: .seconds(1.6))
+            guard !Task.isCancelled else { return }
+            toast = nil
+        }
+    }
+
     /// 搜索框常驻在列表上方，不需要下拉才出现。
     private var searchField: some View {
         HStack(spacing: 8) {
@@ -104,6 +130,7 @@ private struct BrowseContent: View {
             TextField("搜索当前目录", text: $model.searchText)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .submitLabel(.search)
             if !model.searchText.isEmpty {
                 Button {
                     model.searchText = ""
@@ -155,7 +182,7 @@ private struct BrowseContent: View {
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         if file.isPlayable {
                             Button {
-                                Task { await model.download(file) }
+                                download(file)
                             } label: {
                                 Label("下载", systemImage: "arrow.down.circle")
                             }
@@ -165,7 +192,7 @@ private struct BrowseContent: View {
                     .contextMenu {
                         if file.isPlayable {
                             Button {
-                                Task { await model.download(file) }
+                                download(file)
                             } label: {
                                 Label("下载", systemImage: "arrow.down.circle")
                             }
@@ -211,6 +238,7 @@ private struct BrowseContent: View {
                     )
                 }
         }
+        .scrollDismissesKeyboard(.immediately)
         .refreshable { await model.reload() }
     }
 
@@ -221,6 +249,16 @@ private struct BrowseContent: View {
             let queue = model.items.filter(\.isPlayable)
             let index = queue.firstIndex(of: file) ?? 0
             playing = PlaybackQueue(files: queue, startIndex: index)
+        } else {
+            let ext = (file.name as NSString).pathExtension.uppercased()
+            showToast("暂不支持打开 \(ext.isEmpty ? "此类型" : ext) 文件")
+        }
+    }
+
+    private func download(_ file: GuangyaFile) {
+        Task {
+            let ok = await model.download(file)
+            showToast(ok ? "已加入下载队列" : "加入下载失败，请稍后重试")
         }
     }
 

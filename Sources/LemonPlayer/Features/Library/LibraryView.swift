@@ -169,6 +169,7 @@ struct LibraryView: View {
                 .padding(.bottom, 24)
             }
         }
+        .refreshable { await model.scan() }
     }
 
     private func sectionHeader(title: String, caption: String?) -> some View {
