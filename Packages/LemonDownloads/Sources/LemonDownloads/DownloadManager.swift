@@ -139,7 +139,8 @@ public actor DownloadManager {
     public static let shared = DownloadManager()
     public static let sessionIdentifier = "com.lemonplayer.downloads.background"
 
-    private let store: DownloadStore
+    /// 当前账号的存储目录；切换账号时替换（见 `useAccount`）。
+    private var store: DownloadStore
     private var records: [String: DownloadRecord] = [:]
     private var tasks: [String: URLSessionDownloadTask] = [:]
     private var resumeData: [String: Data] = [:]
@@ -400,7 +401,8 @@ public actor DownloadManager {
             downloadedBytes: 0,
             localPath: nil,
             updatedAt: Date(),
-            sourceURL: url.absoluteString
+            sourceURL: url.absoluteString,
+            requestHeaders: headers
         )
         records[fileID] = record
         persist()
@@ -447,13 +449,17 @@ public actor DownloadManager {
         if let data {
             task = transport.downloadTask(withResumeData: data)
             resumeData[id] = data
-        } else if let raw = record.sourceURL, let url = URL(string: raw) {
-            // 还没收到任何数据就暂停了：没有断点，只能从头下（直链本身带签名，不需要额外请求头）
+        } else if let raw = record.sourceURL, let url = URL(string: raw),
+                  let headers = record.requestHeaders {
+            // 还没收到任何数据就暂停了：没有断点，只能从头下。必须带上入队时的 Referer / User-Agent，
+            // 否则 CDN 校验请求头时会直接返回 403
             record.downloadedBytes = 0
-            task = transport.downloadTask(with: makeRequest(url: url, headers: [:]))
+            task = transport.downloadTask(with: makeRequest(url: url, headers: headers))
         } else {
+            // 没有断点也没有请求头（旧版本记录）：只能重新取链
             record.state = .failed
-            record.errorMessage = "断点信息已失效，请在网盘中重新下载"
+            record.needsNewURL = true
+            record.errorMessage = "下载地址已失效，点「继续」重新获取"
             record.updatedAt = Date()
             records[id] = record
             persist()
@@ -485,6 +491,26 @@ public actor DownloadManager {
             headers: headers
         )
         return true
+    }
+
+    /// 切换账号：保存当前账号的状态，重新加载新账号的记录与断点数据。
+    /// 同一次运行里退出再换账号登录时调用；不调用的话下载列表仍是上一个账号的。
+    public func useAccount(_ account: String) async {
+        ensureLoaded()
+        persist()
+        for id in records.keys {
+            tasks[id]?.cancel()
+        }
+        tasks.removeAll()
+        records.removeAll()
+        resumeData.removeAll()
+        cancelledIDs.removeAll()
+        pausingIDs.removeAll()
+        playingIDs.removeAll()
+        store = store.switchingAccount(to: account)
+        isLoaded = false
+        ensureLoaded()
+        emit()
     }
 
     /// 取消下载：等同移除任务（入队即开始下载，不存在需要「取消排队」的状态）。

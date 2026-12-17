@@ -2,7 +2,7 @@
 
 > 范围：`Sources/LemonPlayer/**`（App 层全部 34 个文件）+ `Packages/Lemon*`（8 个 SPM 包的源码）。
 > 方法：逐文件静态审查 + 调用点追踪；**本轮只做审查，没有修改任何代码**。
-> 处理结果：全部条目已在 **v2.6.0** 处理，逐条对照见文末「7. 处理结果」。
+> 处理结果：全部条目已在 **v2.6.0** 处理，逐条对照见「7. 处理结果」；对 v2.6.0 的独立复核意见见第 8 节，处理结果见「9. 复核意见的处理（v2.6.1）」。
 > 未覆盖：`flutter_app/`（Flutter 跨端版，与本次 iOS/SwiftUI 审查无关）、CI 脚本。
 > 说明：标注「需真机验证」的条目依赖系统行为推断，建议先在真机上复现再修。
 
@@ -322,7 +322,7 @@
 | 1.4 iPad 播放器 | 新增 `playerPresentation`：compact 宽度推入导航栈，regular 宽度用 `fullScreenCover` 全屏呈现；横屏锁定只在 compact 宽度生效；「继续观看」不再把播放器放进详情列 | 构建 + **真机（iPad）** |
 | 1.5 退出登录不清网页会话 | 退出登录时清除 `WKWebsiteDataStore.default()` 的全部站点数据；网页登录改用 `.nonPersistent()` 存储 | 构建 + **真机**（退出后重新网页登录需要重新输入账号） |
 | 1.6 清除缓存无确认 | 改为确认对话框，默认保留「纠正匹配」结果，可另选一并清除；`LibraryMatchCache.clear(keepingOverrides:)` | 单测 `testClearKeepsOverridesByDefault`、`testClearRemovesOverridesWhenAsked` |
-| 1.7 续传用过期直链 | CDN 返回 403/410 时任务标记 `needsNewURL`；下载页自动（每个任务最多 2 次）或点「继续」时用 fileID 重新取链并从头下载；没有断点数据时用原直链重新下载，不再报「断点失效」 | 单测 `testExpiredLinkRequiresRestart`、`testResumeWithoutResumeDataRestartsFromSourceURL` |
+| 1.7 续传用过期直链 | CDN 返回 403/410 时任务标记 `needsNewURL`；下载页自动（每个任务最多 2 次）或点「继续」时用 fileID 重新取链并从头下载；没有断点数据时带上入队时的 Referer / User-Agent 用原直链重新下载，不再报「断点失效」（v2.6.1 补上请求头） | 单测 `testExpiredLinkRequiresRestart`、`testResumeWithoutResumeDataRestartsFromSourceURL` |
 | 1.8 恢复后字幕/音轨/倍速丢失 | `recoverPlayback` 重新加载后恢复倍速、重新挂载内核字幕，并在轨道列表出来后重新选中用户选的音轨/字幕轨 | 构建 |
 
 ### 7.2 P2
@@ -333,12 +333,12 @@
 | 2.2 「已加入队列」误导 | `enqueue` 返回 `enqueued / resumed / alreadyDownloading / alreadyCompleted`，分别提示；已暂停的会直接继续 | 单测 `testEnqueueReportsExistingStates`、`testEnqueueWhenCompletedDoesNothing` |
 | 2.3 含 live 的番剧不匹配 | 英文关键词整词匹配；`live` 只有在标题里同时出现序号/年份或 tour、concert 等词时才算非番剧，带季标记的不算 | 单测 `testLoveLiveIsStillMatched`、`testNonAnimeTitles` |
 | 2.4 空分集标题被缓存 | 分集标题请求失败时返回匹配结果但不写缓存，下次扫描补全；匹配编排移到 `LibraryAutoMatcher` | 单测 `testEpisodeTitleFailureIsNotCached` |
-| 2.5 失败目录被吞掉 | `listAllMedia` 统计失败目录数；已有媒体库且存在失败目录时不覆盖 | 单测 `testFailedFolderIsCountedAndScanContinues`、`testAuthFailureStillThrows` |
+| 2.5 失败目录被吞掉 | `listAllMedia` 统计失败目录数；已有媒体库且存在失败目录时不覆盖，提示上可选「仍要更新」使用不完整的结果（v2.6.1） | 单测 `testFailedFolderIsCountedAndScanContinues`、`testAuthFailureStillThrows` |
 | 2.6 重扫整页变成进度页 | 已有内容时保留海报墙，顶部显示细进度条和「取消」 | 构建 |
 | 2.7 离线等待过长 | 单次请求总超时 120s → 20s；确定无网络时不重试；新增 `NetworkMonitor`，断网时网盘页立即提示 | 单测 `testDefaultResourceTimeoutIsShort`、`testRetryPolicyDoesNotRetryWhenDefinitelyOffline`；等待时长需**真机**确认 |
 | 2.8 切集倍速重置 | 倍速写入 `PlaybackRateStore`，每次开始播放时恢复 | 单测 `testRateStoreRoundTrip` |
 | 2.9 「关闭字幕」不记忆 | 偏好新增 `subtitlesDisabled`，为真时跳过自动匹配 | 单测 `testSubtitleDisabledIsRemembered`、`testLegacySubtitlePreferenceDecodes` |
-| 2.10 继续观看含已看完 | 自然播完时删除进度记录；`recent()` 过滤剩余不足 1% 的记录 | 单测 `testRecentExcludesFinishedItems` |
+| 2.10 继续观看含已看完 | 进度记录保留，`recent()` 过滤掉已看完（剩余不足 1%）的记录（v2.6.1 起不再删除记录：退出播放页时还会保存一次进度，删了又会被写回） | 单测 `testRecentExcludesFinishedItems` |
 | 2.11 MP4 内核功能缺口 | AVPlayer 通过 `AVMediaSelectionGroup` 提供音轨与字幕轨切换；字幕面板新增「内嵌字幕」列表；AVPlayer 加载失败时自动改用 VLCKit（只兜底一次） | 构建 + **真机**（多音轨 MP4、带字幕的 HLS） |
 | 2.12 搜索只覆盖已加载分页 | 输入搜索词时自动取完剩余分页，期间显示「正在搜索全部文件…」 | 构建 |
 | 2.13 加载/失败时没有返回按钮 | 加载中和失败态都显示左上角返回按钮 | 构建 |
@@ -384,7 +384,7 @@
 | 设置 31 字幕样式只读 | 设置页与播放页共用同一套编辑控件：字号、边距、描边、背景不透明度、文字/描边颜色 | 构建 |
 | 设置 32 危险操作无确认 | 退出登录、清除字体、清空日志都加了确认 | 构建 |
 | 设置 33 日志不能展开/复制 | 点一下展开全文，长按可复制单条 | 构建 |
-| 账号 34 数据未按账号隔离 | 新增 `AccountScope`：媒体库缓存、匹配缓存、播放进度、字幕记忆、倍速、隐藏列表、TMDB Key、下载记录与文件都按账号隔离；旧数据首次访问时自动沿用/搬迁 | 单测 `AccountScopeTests`、`testSubtitlePreferencesAreIsolatedPerAccount`、`testProgressStoreRoundTripAcrossInstances`、`testAdoptLegacyDownloads` |
+| 账号 34 数据未按账号隔离 | 新增 `AccountScope`：媒体库缓存、匹配缓存、播放进度、字幕记忆、倍速、隐藏列表、TMDB Key、下载记录与文件都按账号隔离；旧数据首次访问时自动沿用/搬迁。v2.6.1：同一次运行里换账号登录时下载记录随之切换；旧版下载只被第一个登录的账号认领一次 | 单测 `AccountScopeTests`、`testSubtitlePreferencesAreIsolatedPerAccount`、`testProgressStoreRoundTripAcrossInstances`、`testAdoptLegacyDownloads` |
 | 账号 35 登录态失效不清 Keychain | 刷新遇到鉴权失败时清除 Keychain 里的旧 token | 构建 |
 | 性能 36 海报主线程解码 | 读取、下载、解码都在后台线程 | 构建 |
 | 性能 37 `PosterCache.store` 扫描目录 | 增量维护总字节数，超过上限才扫描 | 单测 `PosterCacheTests` |
@@ -440,3 +440,83 @@
 6. 暂停一个下载较久后再点「继续」，能自动重新取链（1.7）。
 7. iPad 上播放器全屏呈现、可以关闭，App 不被强制横屏（1.4）。
 8. 二维码临近过期时扫码仍能登录成功（登录 29）；播放页调低亮度后退出，亮度恢复（播放 5）。
+
+---
+
+## 8. 复核结果（对 v2.6.0 修复的独立检查，2026-12-17）
+
+> 方法：逐文件重读提交 `d915ea8` 之后的源码（App 层全部文件 + 各包的改动）。
+> 限制：本机没有 Swift 工具链和 Xcode，**包层单测和 iOS 构建都没有在本机运行**；「189 个单测通过」沿用提交说明，未独立确认。
+> 结论：80 个条目中 75 个已按第 7 节的描述落实。有 1 个修复引入了新的回归风险（8.1），另有 1 个新功能有缺陷（8.2），其余是只落实了一部分的条目。
+
+### 8.1 需要先处理：大屏 iPhone 上播放器的呈现方式会随旋转改变（新引入，需真机验证）
+
+- 位置：`PlayerPresentation.swift:35-47`、`PlayerView.swift:249`、`258`、`277`
+- 现象：是否全屏呈现、是否锁定横屏，都是按水平 size class 判断的。Plus / Max 机型竖屏时是 compact，横屏时是 regular。
+- 推演：竖屏点视频 → 走 `navigationDestination` 推入播放页 → `onAppear` 锁定横屏 → 旋转后 size class 变成 regular → `PlayerPresentationModifier` 切换到 `fullScreenCover` 分支。此时 `navigationDestination` 被移除，推入的播放页会被弹出，再以模态方式重新呈现（重新取直链、重新加载）；或者两个播放器叠在一起。退出时 `onDisappear` 判断为 regular，不恢复竖屏，App 可能一直停在横屏。
+- 建议：用 `UIDevice.current.userInterfaceIdiom == .pad` 判断是否 iPad；播放页用 `@State` 记下「是否锁定过横屏」，退出时据此恢复，不再依赖当下的 size class。
+- 验证：在任意 Max 机型上竖屏点一个视频，观察是否出现两次转场、是否重新加载，退出后能否转回竖屏。
+
+### 8.2 新功能的缺陷
+
+| 位置 | 问题 | 建议 |
+|---|---|---|
+| `VLCKitEngine.swift:161-165`、`PlayerView.swift:938-940` | 内嵌字幕列表显示「字幕 1 / 字幕 2」，没有语言名；id 为 -1 的「关闭字幕」轨也出现在列表里，点它会让字幕按钮显示成已开启 | 像 `audioTrackNames` 一样用 `videoSubTitlesNames` 取名称；过滤掉 index < 0 的轨 |
+| `PlayerViewModel.swift:286` | `playbackNotice`（「已切换到备用播放内核」）没有任何视图读取，提示不会出现 | 在 `bottomBar` 里和 `resumeNotice` 一起显示 |
+| `PlayerViewModel.swift:493-511`、`SubtitlePreferenceStore.swift` | 内嵌字幕轨的选择不会被记住，下次播放会重新自动匹配外挂字幕 | 偏好里增加内嵌字幕轨 id |
+| `PlayerViewModel.swift:418-425` | AVPlayer 因网络原因失败时直接切到 VLCKit，本次播放不再有画中画和 AirPlay | 先用新的 `AVPlayerItem` 重试一次，仍然失败再切换 |
+
+### 8.3 只落实了一部分的条目
+
+| 条目 | 现状 | 建议 |
+|---|---|---|
+| 账号 34（按账号隔离） | `DownloadManager.shared` 在启动时按当时的账号创建 `DownloadStore`。同一次运行里退出再换账号登录，下载记录和目录仍是上一个账号的，重启后才切换。另外两个账号会各自认领同一批旧版下载 | 给 `DownloadManager` 增加切换账号的方法：保存当前状态后重新加载。场景少见，优先级低 |
+| 2.15（剧集进度） | 自然播完时删除进度记录，而详情页用「没有记录」判断没看过。之后 `stop()` 又会把进度存回去，最终显示取决于内核结束时上报的时间（需真机确认） | 不删除记录，直接依赖 `isFinished`（`recent()` 已经按它过滤） |
+| 2.5（失败目录不覆盖） | 已有媒体库时只要有一个目录失败就放弃整次扫描。如果某个目录一直失败，媒体库就再也无法刷新 | 横幅上增加「仍要更新」 |
+| 1.7（续传重新取链） | 没有断点数据时用原直链重新下载，但没有带 Referer / User-Agent（`DownloadManager.swift:450-453`）。CDN 若校验请求头会先得到一次 403，再走重新取链 | 记录入队时的请求头，或在这种情况直接标记 `needsNewURL` |
+
+### 8.4 已确认落实的条目
+
+- 播放器：1.1（渲染视图按引擎身份重建，两个 Surface 的 `updateUIView` 也会重新绑定）、1.2、1.8、2.8、2.9、2.13、2.14、2.11 中的 AVPlayer 音轨切换与失败回落，以及 P3 的 1–13。
+- 网盘：面包屑、目录缓存与滚动位置恢复、搜索取完全部分页、断网提示、取消不报错、翻页重试、进入目录防重入、下载结果分情况提示。
+- 媒体库：1.3、1.6、2.3、2.4、2.6、2.15 的界面部分、隐藏可撤销、分集带集号、TMDB 过滤人物、分集标题翻页、扁平目录拆分。
+- 下载：2.1、2.2、2.17、取消即移除、文件名截断、统计口径、清理排除播放中的文件。
+- 登录与设置：1.5、网页登录进度与失败提示、验证码提示、二维码临界点补查、`slow_down`、字幕样式全量可编辑、TMDB Key 可清除、危险操作确认、开发者模式。
+- 数据与性能：请求总超时 20 秒、海报后台解码、进度写入节流、Keychain 改为更新式、刷新任务按代号清理、日志脱敏补全。
+
+---
+
+## 9. 复核意见的处理（v2.6.1，2026-12-17）
+
+> 第 8 节指出的 1 个回归风险、4 个新功能缺陷和 4 个只落实了一部分的条目均已处理。
+> 验证方式同第 7 节：包层改动有单测（本地与 CI 的 Linux 测试任务都会运行），App 层改动通过 CI 的 iOS 模拟器构建。
+
+### 9.1 播放器的呈现方式随旋转改变（8.1）
+
+- 是否全屏呈现、是否锁定横屏改为按设备类型判断（`DeviceClass.isPad`），不再使用水平 size class：Plus / Max 机型旋转时 size class 会变，按它判断会让已经推入的播放页在旋转后被换成模态、退出后也不恢复竖屏。
+- 播放页用状态记下「本次是否锁定过横屏」，退出和回到前台时据此处理，不再依赖当下的 size class。
+- 顺带：iPad 上整个 App 原来被锁在竖屏（`OrientationManager` 的默认方向只有竖屏），现在 iPad 默认允许四个方向，iPhone 仍是竖屏、进播放页横屏。
+- 仍需真机确认：在 Max 机型上竖屏点开视频 → 自动转横屏，只有一次转场、不重新加载；退出后回到竖屏。
+
+### 9.2 新功能的缺陷（8.2）
+
+| 问题 | 处理 | 验证 |
+|---|---|---|
+| 内嵌字幕显示「字幕 1 / 2」，且列出了「关闭字幕」占位轨 | 名称改用 VLC 的 `videoSubTitlesNames`；序号为负的占位轨不再出现在列表里 | 构建 + **真机**（MKV 内封字幕的语言名） |
+| 「已切换到备用播放内核」提示不显示 | 播放页底部与「已跳转到上次位置」一起显示 | 构建 |
+| 内嵌字幕轨的选择不会被记住 | 字幕偏好新增 `embeddedSubtitleID`；下次播放等内核报出轨道列表后自动选中，不再重新匹配外挂字幕 | 单测 `testEmbeddedSubtitleChoiceIsRemembered` |
+| AVPlayer 因网络原因失败时直接换内核，丢失画中画 / AirPlay | 失败后先用新的直链和条目重试一次（加载阶段与播放中途各一次），仍失败才换 VLCKit | 构建 + **真机** |
+
+### 9.3 只落实了一部分的条目（8.3）
+
+| 条目 | 处理 | 验证 |
+|---|---|---|
+| 账号 34：换账号后下载仍是上一个账号的；两个账号各自认领同一批旧下载 | 登录、退出、启动恢复时调用 `DownloadManager.useAccount` 切换下载目录；旧版下载记录在第一个账号认领后改名存档，不会再被其他账号认领 | 单测 `testUseAccountSwitchesRecords`、`testLegacyDownloadsAreAdoptedOnlyOnce` |
+| 2.15：自然播完删除进度，退出时又被写回 | 不再删除记录；进度接近结尾时 `isFinished` 为真，「继续观看」据此过滤，详情页显示「已看」 | 单测 `testRecentExcludesFinishedItems` |
+| 2.5：某个目录一直失败时媒体库无法刷新 | 保留那次不完整的扫描结果，提示上增加「仍要更新（使用不完整的结果）」 | 构建 |
+| 1.7：没有断点数据时用原直链重下，但没带请求头 | 记录入队时保存 Referer / User-Agent，重下时带上；旧版本记录没有请求头的直接标记为需要重新取链 | 单测 `testRestartFromSourceURLKeepsRequestHeaders`、`testLegacyRecordWithoutHeadersNeedsNewURL` |
+
+### 9.4 关于「单测未独立确认」
+
+第 8 节提到复核环境无法运行单测。v2.6.0 的 189 个用例可在 GitHub Actions 上查看：`build` 工作流的 `test` 任务（Linux）在提交 `d915ea8` 上全部通过。v2.6.1 在此基础上增加 5 个用例，共 194 个。
+

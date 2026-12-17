@@ -6,14 +6,21 @@ public struct DownloadStore: Sendable {
     private let fileURL: URL
     private let root: URL
     private let legacyRoot: URL
+    private let base: URL
 
     public init(directory: URL? = nil, account: String = AccountScope.currentSubject()) {
         let base = directory
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
+        self.base = base
         legacyRoot = base.appendingPathComponent("LemonPlayer", isDirectory: true)
         root = AccountScope.directory(under: legacyRoot, subject: account)
         fileURL = root.appendingPathComponent("downloads.json")
+    }
+
+    /// 同一根目录下另一个账号的存储（切换账号用）。
+    func switchingAccount(to account: String) -> DownloadStore {
+        DownloadStore(directory: base, account: account)
     }
 
     /// 记录文件所在目录（`downloads.json`、`Downloads/`、`ResumeData/` 的父目录）。
@@ -78,6 +85,7 @@ public struct DownloadStore: Sendable {
 
     /// 旧版本的下载记录与文件都在未按账号隔离的目录里：首次以账号身份访问时整体搬过来。
     /// 返回迁移后的记录（`localPath` 已指向新位置）；不需要迁移时返回 nil。
+    /// 搬迁后旧记录文件会被改名，只会被第一个登录的账号认领一次，不会出现两个账号各自认领同一批文件。
     public func adoptLegacyDownloadsIfNeeded() -> [DownloadRecord]? {
         guard root != legacyRoot else { return nil }
         let fileManager = FileManager.default
@@ -115,6 +123,11 @@ public struct DownloadStore: Sendable {
             }
         }
         save(records)
+        // 只认领一次：改名后其他账号不会再读到这份旧记录（文件已经搬到第一个账号的目录里了）
+        try? FileManager.default.moveItem(
+            at: legacyRecords,
+            to: legacyRoot.appendingPathComponent("downloads.migrated.json")
+        )
         return records
     }
 }

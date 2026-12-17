@@ -15,9 +15,13 @@ final class DownloadManagerTests: XCTestCase {
     private final class FakeDownloadSession: DownloadSession, @unchecked Sendable {
         private let session = URLSession(configuration: .default)
         var startedCount = 0
+        /// 最近一次创建任务用的请求（检查重新下载时是否带上了请求头）
+        var lastRequest: URLRequest?
+
 
         func downloadTask(with request: URLRequest) -> URLSessionDownloadTask {
-            session.downloadTask(with: request)
+            lastRequest = request
+            return session.downloadTask(with: request)
         }
 
         func downloadTask(withResumeData data: Data) -> URLSessionDownloadTask {
@@ -147,7 +151,10 @@ final class DownloadManagerTests: XCTestCase {
     func testResumeWithoutResumeDataRestartsFromSourceURL() async throws {
         let store = makeStore()
         store.save([
-            DownloadRecord(id: "f1", fileName: "a.mkv", parentID: "p", state: .paused, sourceURL: url.absoluteString)
+            DownloadRecord(
+                id: "f1", fileName: "a.mkv", parentID: "p", state: .paused,
+                sourceURL: url.absoluteString, requestHeaders: ["Referer": "https://www.guangyapan.com/"]
+            )
         ])
         let manager = DownloadManager(store: store, transport: FakeDownloadSession())
         let resumed = await manager.resume(id: "f1")
@@ -246,6 +253,87 @@ final class DownloadManagerTests: XCTestCase {
         XCTAssertTrue(record.localPath?.hasSuffix("f1-a_b_c.mkv") == true)
         XCTAssertTrue(FileManager.default.fileExists(atPath: record.localPath!))
         await manager.remove(id: "f1")
+    }
+
+    /// 没有断点数据时用原直链重下，必须带上入队时的 Referer / User-Agent（CDN 会校验）。
+    func testRestartFromSourceURLKeepsRequestHeaders() async throws {
+        let transport = FakeDownloadSession()
+        let manager = DownloadManager(store: makeStore(), transport: transport)
+        await manager.waitUntilReady()
+        let headers = ["Referer": "https://www.guangyapan.com/", "User-Agent": "lemon"]
+        _ = await manager.enqueue(fileID: "f1", fileName: "a.mkv", parentID: "p", url: url, headers: headers)
+        XCTAssertEqual(transport.lastRequest?.value(forHTTPHeaderField: "Referer"), "https://www.guangyapan.com/")
+
+        // 还没收到任何数据就暂停（没有断点数据），再继续
+        await manager.pause(id: "f1")
+        await manager.handleError(id: "f1", message: "cancelled", resumeData: nil)
+        transport.lastRequest = nil
+        let resumed = await manager.resume(id: "f1")
+        XCTAssertTrue(resumed)
+        XCTAssertEqual(transport.lastRequest?.value(forHTTPHeaderField: "Referer"), "https://www.guangyapan.com/")
+        XCTAssertEqual(transport.lastRequest?.value(forHTTPHeaderField: "User-Agent"), "lemon")
+        await manager.remove(id: "f1")
+    }
+
+    /// 旧版本记录既没有断点也没有请求头：直接标记为需要重新取链，而不是拿不带请求头的旧地址去试。
+    func testLegacyRecordWithoutHeadersNeedsNewURL() async throws {
+        let store = makeStore()
+        store.save([
+            DownloadRecord(id: "f1", fileName: "a.mkv", parentID: "p", state: .paused, sourceURL: url.absoluteString)
+        ])
+        let manager = DownloadManager(store: store, transport: FakeDownloadSession())
+        await manager.waitUntilReady()
+        let resumed = await manager.resume(id: "f1")
+        XCTAssertFalse(resumed)
+        let record = try await firstRecord(manager)
+        XCTAssertEqual(record.state, .failed)
+        XCTAssertTrue(record.needsNewURL)
+    }
+
+    /// 同一次运行里换账号登录：下载列表切换到新账号，不再显示上一个账号的任务。
+    func testUseAccountSwitchesRecords() async throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("download-account-\(UUID().uuidString)", isDirectory: true)
+        let manager = DownloadManager(
+            store: DownloadStore(directory: base, account: "a"),
+            transport: FakeDownloadSession()
+        )
+        await manager.waitUntilReady()
+        _ = await manager.enqueue(fileID: "mine", fileName: "a.mkv", parentID: "p", url: url, headers: [:])
+        let mine = await manager.snapshot().map(\.id)
+        XCTAssertEqual(mine, ["mine"])
+
+        await manager.useAccount("b")
+        let other = await manager.snapshot()
+        XCTAssertTrue(other.isEmpty)
+        // 换回原账号：记录还在
+        await manager.useAccount("a")
+        let back = await manager.snapshot().map(\.id)
+        XCTAssertEqual(back, ["mine"])
+        try? FileManager.default.removeItem(at: base)
+    }
+
+    /// 旧版（未按账号隔离）的下载只会被第一个登录的账号认领一次。
+    func testLegacyDownloadsAreAdoptedOnlyOnce() throws {
+        let base = FileManager.default.temporaryDirectory
+            .appendingPathComponent("download-legacy-once-\(UUID().uuidString)", isDirectory: true)
+        let legacyRoot = base.appendingPathComponent("LemonPlayer", isDirectory: true)
+        try FileManager.default.createDirectory(at: legacyRoot, withIntermediateDirectories: true)
+        DownloadStore(directory: base, account: AccountScope.legacy).save([
+            DownloadRecord(id: "f1", fileName: "a.mkv", parentID: "p", state: .completed,
+                           totalBytes: 1, downloadedBytes: 1)
+        ])
+
+        let first = DownloadStore(directory: base, account: "a")
+        XCTAssertEqual(first.adoptLegacyDownloadsIfNeeded()?.count, 1)
+        // 第二个账号不会再认领同一批记录
+        XCTAssertNil(DownloadStore(directory: base, account: "b").adoptLegacyDownloadsIfNeeded())
+        XCTAssertTrue(DownloadStore(directory: base, account: "b").load().isEmpty)
+        // 原记录改名保留，没有丢失
+        XCTAssertTrue(
+            FileManager.default.fileExists(atPath: legacyRoot.appendingPathComponent("downloads.migrated.json").path)
+        )
+        try? FileManager.default.removeItem(at: base)
     }
 
     /// 旧版本（未按账号隔离）的下载记录与文件，首次以账号身份访问时搬到账号目录。

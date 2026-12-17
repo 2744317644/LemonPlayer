@@ -31,6 +31,10 @@ final class LibraryViewModel {
     private(set) var statusMessage: String?
     /// 已有媒体库时的扫描失败/不完整提示：内容继续保留，只在顶部提示。
     private(set) var scanError: String?
+    /// 扫描提示上是否提供「仍要更新」（个别目录失败时，已有媒体库且保留了不完整的结果）。
+    private(set) var canApplyPartialScan = false
+    /// 因个别目录失败而没有应用的那次扫描结果
+    @ObservationIgnored private var pendingPartialScan: GuangyaFileService.MediaScanResult?
     /// 匹配进度（已完成分组 / 总分组），驱动确定性进度条。
     private(set) var scanProgress: ScanProgress?
 
@@ -99,6 +103,7 @@ final class LibraryViewModel {
         guard phase != .scanning else { return }
         phase = .scanning
         scanError = nil
+        canApplyPartialScan = false
         let task = Task { await self.performScan() }
         scanTask = task
         await task.value
@@ -112,6 +117,8 @@ final class LibraryViewModel {
     private func performScan() async {
         statusMessage = "正在枚举网盘目录…"
         scanProgress = nil
+        pendingPartialScan = nil
+        canApplyPartialScan = false
         do {
             let media = try await session.authorized { token in
                 try await fileService.listAllMedia(
@@ -129,11 +136,52 @@ final class LibraryViewModel {
             if media.files.isEmpty, media.folders.isEmpty, hasContent {
                 throw LemonError.unknown("扫描没有返回任何文件，已保留现有媒体库")
             }
-            // 个别目录请求失败：这次的结果不完整，用它会把这些番剧从媒体库里抹掉
+            // 个别目录请求失败：这次的结果不完整，默认不用它覆盖已有的媒体库；
+            // 结果先留着，用户可以在提示上选择「仍要更新」
             if media.failedFolderCount > 0, hasContent {
+                pendingPartialScan = media
                 throw LemonError.unknown("\(media.failedFolderCount) 个目录扫描失败，已保留现有媒体库")
             }
+            try await buildLibrary(from: media)
+        } catch is CancellationError {
+            finishCancelledScan()
+        } catch {
+            let lemon = LemonError.wrap(error)
+            await DiagnosticsCenter.shared.log(lemon, category: "library")
+            let message = lemon.errorDescription ?? lemon.diagnosticDescription
+            if allSeries.isEmpty {
+                phase = .failed(message)
+            } else {
+                // 已有媒体库：下拉刷新遇到断网/限流时保留海报墙，只在顶部提示
+                phase = .loaded
+                scanError = message
+                canApplyPartialScan = pendingPartialScan != nil
+            }
+            statusMessage = nil
+            scanProgress = nil
+        }
+    }
 
+    /// 扫描因个别目录失败而没有应用时，用已经拿到的（不完整的）结果更新媒体库。
+    /// 用于某个目录一直失败、否则媒体库再也无法刷新的情况。
+    func applyPartialScan() async {
+        guard let media = pendingPartialScan, phase != .scanning else { return }
+        pendingPartialScan = nil
+        canApplyPartialScan = false
+        phase = .scanning
+        scanError = nil
+        let task = Task { await self.buildLibrary(from: media) }
+        scanTask = task
+        await task.value
+    }
+
+    /// 把一次扫描结果整理成媒体库并保存。
+    private func buildLibrary(from media: GuangyaFileService.MediaScanResult) async {
+        do {
+            if Task.isCancelled {
+                finishCancelledScan()
+                return
+            }
             // 还原目录树：以最底层非附属目录作为一部番剧（Fonts/OP/ED/SPs 等向上取父目录）
             let folderMap = Dictionary(
                 media.folders.map {
@@ -204,7 +252,6 @@ final class LibraryViewModel {
             if allSeries.isEmpty {
                 phase = .failed(message)
             } else {
-                // 已有媒体库：下拉刷新遇到断网/限流时保留海报墙，只在顶部提示
                 phase = .loaded
                 scanError = message
             }

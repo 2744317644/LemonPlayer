@@ -26,12 +26,14 @@ public struct DownloadRecord: Codable, Sendable, Equatable, Identifiable {
     public var sourceURL: String?
     /// 直链已过期：需要调用方重新取链后 `restart`。
     public var needsNewURL: Bool
+    /// 入队时的请求头（Referer / User-Agent）。CDN 会校验它们，重新下载时必须原样带上。
+    public var requestHeaders: [String: String]?
     /// 最近一次播放时间：容量清理优先删除最久没看的。
     public var lastPlayedAt: Date?
 
     enum CodingKeys: String, CodingKey {
         case id, fileName, parentID, state, totalBytes, downloadedBytes, localPath, updatedAt, errorMessage
-        case createdAt, sourceURL, needsNewURL, lastPlayedAt
+        case createdAt, sourceURL, needsNewURL, lastPlayedAt, requestHeaders
     }
 
     public init(
@@ -47,7 +49,8 @@ public struct DownloadRecord: Codable, Sendable, Equatable, Identifiable {
         createdAt: Date? = nil,
         sourceURL: String? = nil,
         needsNewURL: Bool = false,
-        lastPlayedAt: Date? = nil
+        lastPlayedAt: Date? = nil,
+        requestHeaders: [String: String]? = nil
     ) {
         self.id = id
         self.fileName = fileName
@@ -62,6 +65,7 @@ public struct DownloadRecord: Codable, Sendable, Equatable, Identifiable {
         self.sourceURL = sourceURL
         self.needsNewURL = needsNewURL
         self.lastPlayedAt = lastPlayedAt
+        self.requestHeaders = requestHeaders
     }
 
     /// 旧版本的记录没有新增字段：入队时间回退到更新时间，其余按默认值处理。
@@ -80,6 +84,7 @@ public struct DownloadRecord: Codable, Sendable, Equatable, Identifiable {
         sourceURL = try container.decodeIfPresent(String.self, forKey: .sourceURL)
         needsNewURL = try container.decodeIfPresent(Bool.self, forKey: .needsNewURL) ?? false
         lastPlayedAt = try container.decodeIfPresent(Date.self, forKey: .lastPlayedAt)
+        requestHeaders = try container.decodeIfPresent([String: String].self, forKey: .requestHeaders)
     }
 
     public var progressFraction: Double {

@@ -155,6 +155,10 @@ struct LibrarySplitView: View {
                     .lineLimit(2)
                 Button("重试") { Task { await model.scan() } }
                     .font(.caption)
+                if model.canApplyPartialScan {
+                    Button("仍要更新（使用不完整的结果）") { Task { await model.applyPartialScan() } }
+                        .font(.caption)
+                }
             }
         }
         .padding(.vertical, 6)

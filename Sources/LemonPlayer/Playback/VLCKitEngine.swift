@@ -158,10 +158,12 @@ final class VLCKitEngine: NSObject, PlaybackEngine {
             guard let index = (number as? NSNumber)?.int32Value, index > 0 else { return nil }
             return PlaybackTrack(id: index, name: name.isEmpty ? "音轨 \(index)" : name, language: nil, kind: .audio)
         }
-        subtitleTracksValue = player.videoSubTitlesIndexes.compactMap { number in
-            guard let index = (number as? NSNumber)?.int32Value else { return nil }
-            let name = index < 0 ? "关闭字幕" : "字幕 \(index)"
-            return PlaybackTrack(id: index, name: name, language: nil, kind: .subtitle)
+        // VLC 字幕轨 -1 = 关闭，不作为可选轨道展示；名称取 VLC 给出的语言/标题
+        let subtitleIndexes = player.videoSubTitlesIndexes ?? []
+        let subtitleNames = (player.videoSubTitlesNames ?? []) as? [String] ?? []
+        subtitleTracksValue = zip(subtitleIndexes, subtitleNames).compactMap { number, name in
+            guard let index = (number as? NSNumber)?.int32Value, index >= 0 else { return nil }
+            return PlaybackTrack(id: index, name: name.isEmpty ? "字幕 \(index)" : name, language: nil, kind: .subtitle)
         }
         + externalSubtitleURLs.enumerated().map { offset, url in
             PlaybackTrack(id: Int32(offset), name: url.lastPathComponent, language: nil, kind: .subtitle, isExternal: true)

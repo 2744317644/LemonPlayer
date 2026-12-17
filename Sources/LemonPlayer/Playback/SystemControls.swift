@@ -5,17 +5,29 @@ import SwiftUI
 /// 强制屏幕方向（iOS 16+）。用于全屏播放。
 @MainActor
 enum OrientationManager {
+    /// 播放页之外的方向：iPhone 竖屏，iPad 四个方向都可以（大屏上把整个 App 锁在竖屏没有道理）。
+    static var defaultMask: UIInterfaceOrientationMask {
+        UIDevice.current.userInterfaceIdiom == .pad ? .all : .portrait
+    }
+
+    /// 当前生效的方向；nil 表示回到 `defaultMask`。
+    private static var overriddenMask: UIInterfaceOrientationMask?
+
     /// AppDelegate 通过它回答 `supportedInterfaceOrientationsFor`：
     /// 播放页锁 landscape 时，即使系统开了「竖屏锁定」也会以横屏呈现。
-    private(set) static var currentMask: UIInterfaceOrientationMask = .portrait
+    static var currentMask: UIInterfaceOrientationMask {
+        overriddenMask ?? defaultMask
+    }
 
+    /// - Parameter mask: 传 nil 恢复默认方向。
     static func lock(to mask: UIInterfaceOrientationMask?) {
-        currentMask = mask ?? .all
+        overriddenMask = mask
+        let target = currentMask
         guard let scene = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene })
             .first else { return }
 
-        scene.requestGeometryUpdate(.iOS(interfaceOrientations: currentMask))
+        scene.requestGeometryUpdate(.iOS(interfaceOrientations: target))
         // 让 root VC 重新询问 supportedInterfaceOrientations
         scene.windows.first?.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
     }

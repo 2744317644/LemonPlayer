@@ -35,6 +35,16 @@ final class PersistenceStoresTests: XCTestCase {
         XCTAssertEqual(restored?.shouldSkipAutoMatch, false)
     }
 
+    /// 选过的内嵌字幕轨要记住：下次播放恢复它，而不是重新匹配外挂字幕。
+    func testEmbeddedSubtitleChoiceIsRemembered() async {
+        let store = SubtitlePreferenceStore(defaults: defaults(), account: "a")
+        await store.save(SubtitlePreference(offset: 0.5, embeddedSubtitleID: 3), for: "f1")
+        let loaded = await store.preference(for: "f1")
+        XCTAssertEqual(loaded?.embeddedSubtitleID, 3)
+        XCTAssertNil(loaded?.primaryFileName)
+        XCTAssertFalse(loaded?.shouldSkipAutoMatch ?? true)
+    }
+
     /// 旧数据没有 subtitlesDisabled 字段，仍然可读且视为未关闭。
     func testLegacySubtitlePreferenceDecodes() throws {
         let legacy = Data(#"{"f1":{"primaryFileName":"a.ass","offset":0.5}}"#.utf8)

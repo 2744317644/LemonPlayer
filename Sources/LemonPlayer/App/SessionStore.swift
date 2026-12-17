@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import LemonCore
+import LemonDownloads
 import LemonGuangya
 import LemonNetwork
 import LemonPersistence
@@ -85,7 +86,7 @@ final class SessionStore {
                 volatileCredentials = credentials
             }
             // 本地数据（媒体库、进度、下载）按账号隔离
-            AccountScope.setCurrentSubject(credentials.subject)
+            await adoptAccount(credentials.subject)
             state = .loggedIn(subject: credentials.subject ?? "已登录")
         } catch {
             // 刷新失败：区分「登录态失效」与「网络异常」，后者保留 token 以便重试。
@@ -117,7 +118,7 @@ final class SessionStore {
             // 侧载/描述文件异常时 Keychain 可能不可写：本次会话先用内存凭据
             Task { await DiagnosticsCenter.shared.log(.warning, "auth", "Keychain 写入失败，使用内存凭据：\(error.localizedDescription)") }
         }
-        AccountScope.setCurrentSubject(credentials.subject)
+        await adoptAccount(credentials.subject)
         state = .loggedIn(subject: credentials.subject ?? "已登录")
     }
 
@@ -128,7 +129,7 @@ final class SessionStore {
         try? await tokens.clear()
         // 网页登录用的 cookie / localStorage 也要清掉：否则下次点「网页登录」会直接登回旧账号
         WebLoginSession.clearStoredData()
-        AccountScope.setCurrentSubject(nil)
+        await adoptAccount(nil)
         state = .loggedOut
     }
 
@@ -155,7 +156,7 @@ final class SessionStore {
         )
         volatileCredentials = credentials
         try? await tokens.save(credentials)
-        AccountScope.setCurrentSubject(resolvedSubject)
+        await adoptAccount(resolvedSubject)
         state = .loggedIn(subject: resolvedSubject ?? "已登录")
         Task { await DiagnosticsCenter.shared.log(.info, "auth", "网页登录成功") }
         return .success(resolvedSubject ?? "已登录")
@@ -189,7 +190,7 @@ final class SessionStore {
             )
             volatileCredentials = credentials
             try? await tokens.save(credentials)
-            AccountScope.setCurrentSubject(subject)
+            await adoptAccount(subject)
             state = .loggedIn(subject: subject ?? "已登录")
             Task {
                 await DiagnosticsCenter.shared.log(
@@ -302,7 +303,7 @@ final class SessionStore {
             )
             try? await tokens.save(newCredentials)
             volatileCredentials = newCredentials
-            AccountScope.setCurrentSubject(newCredentials.subject)
+            await adoptAccount(newCredentials.subject)
             return newCredentials.accessToken
         }
         refreshTask = task
@@ -325,6 +326,12 @@ final class SessionStore {
             }
             throw error
         }
+    }
+
+    /// 记录当前账号，并让下载记录/目录切换到该账号（同一次运行里换账号登录时，下载列表不能还停留在上一个账号）。
+    private func adoptAccount(_ subject: String?) async {
+        AccountScope.setCurrentSubject(subject)
+        await DownloadManager.shared.useAccount(AccountScope.currentSubject())
     }
 
     private nonisolated static func loadOrCreateIdentity() -> DeviceIdentity {

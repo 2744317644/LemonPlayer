@@ -162,6 +162,13 @@ struct LibraryView: View {
                     Task { await model.scan() }
                 }
                 .font(.footnote)
+                if model.canApplyPartialScan {
+                    // 个别目录一直失败时，用户仍然可以用这次拿到的结果更新媒体库
+                    Button("仍要更新（使用不完整的结果）") {
+                        Task { await model.applyPartialScan() }
+                    }
+                    .font(.footnote)
+                }
             }
         }
         .padding(.vertical, 8)
@@ -465,10 +472,10 @@ struct SeriesDetailView: View {
                             } else if episode.id == nextUp {
                                 Text("下一集")
                                     .font(.caption2)
-                                    .foregroundStyle(.yellow)
+                                    .foregroundStyle(AppColors.accentText)
                             }
                             Image(systemName: episode.id == nextUp ? "play.circle.fill" : "play.circle")
-                                .foregroundStyle(episode.id == nextUp ? Color.yellow : Color.secondary)
+                                .foregroundStyle(episode.id == nextUp ? AppColors.accentText : Color.secondary)
                         }
                     }
                     .accessibilityHint(progressByID[episode.id] == nil ? "尚未观看" : "有观看记录")

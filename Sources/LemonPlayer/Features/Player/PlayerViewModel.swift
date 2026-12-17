@@ -54,6 +54,10 @@ final class PlayerViewModel {
     private(set) var selectedEmbeddedSubtitleID: Int32?
     /// 已经用过 VLCKit 兜底（只兜底一次，避免两个内核之间来回切换）
     private(set) var usedFallbackEngine = false
+    /// AVPlayer 加载失败后，已经用新的条目重试过的次数（只重试一次）
+    @ObservationIgnored private var avPlayerRetries = 0
+    /// 内核最近一次报告的失败原因
+    @ObservationIgnored private var engineFailureReason = ""
 
     /// 锁屏 / 耳机的「下一集 / 上一集」由视图决定（播放器本身不知道播放队列）。
     @ObservationIgnored var onNextEpisode: (() -> Void)?
@@ -214,21 +218,52 @@ final class PlayerViewModel {
     }
 
     private func loadAndPlay(_ source: PlaybackSource, generation: Int) async throws {
+        try checkActive(generation)
+        var loaded = try await load(source, generation: generation)
+
+        if !loaded, engine is AVPlayerEngine, !usedFallbackEngine {
+            // AVPlayer 打不开：先用新的地址和条目再试一次——网络抖动、直链过期都会走到这里，
+            // 而换成 VLCKit 就没有画中画和 AirPlay 了
+            avPlayerRetries += 1
+            loaded = try await retryWithFreshSource(generation: generation)
+        }
+        if !loaded {
+            // 仍然失败（编码不支持等）：换 VLCKit 再试一次，而不是反复重试同一个内核
+            if await fallbackToVLCKit(generation: generation) {
+                return
+            }
+            throw PlaybackError.engine(engineFailureReason)
+        }
+        beginPlayback(generation: generation)
+    }
+
+    /// 加载并等待内核给出「可播放」或「失败」。返回 false 表示内核报告失败。
+    @discardableResult
+    private func load(_ source: PlaybackSource, generation: Int) async throws -> Bool {
         currentSource = source
         try checkActive(generation)
         try await engine.load(source)
         try checkActive(generation)
         await settleEngine(generation)
         try checkActive(generation)
-
         if case .failed(let reason) = engine.state {
-            // AVPlayer 打不开（编码不支持、直链过期等）：换 VLCKit 再试一次，而不是反复重试同一个内核
-            if await fallbackToVLCKit(generation: generation) {
-                return
-            }
-            throw PlaybackError.engine(reason)
+            engineFailureReason = reason
+            return false
         }
-        beginPlayback(generation: generation)
+        return true
+    }
+
+    /// 重新获取直链并重新加载（保留当前内核）。取消时抛出，其余失败返回 false。
+    private func retryWithFreshSource(generation: Int) async throws -> Bool {
+        do {
+            let fresh = try await makeSource()
+            return try await load(fresh, generation: generation)
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            engineFailureReason = message(for: error)
+            return false
+        }
     }
 
     /// 刚 load 完内核还在打开媒体：最多等 6 秒，直到它报告「可播放」或「失败」。
@@ -273,14 +308,8 @@ final class PlayerViewModel {
         do {
             // 直链可能已经过期：重新获取
             let source = try await makeSource()
-            try checkActive(generation)
-            currentSource = source
-            try await engine.load(source)
-            try checkActive(generation)
-            await settleEngine(generation)
-            try checkActive(generation)
-            if case .failed(let reason) = engine.state {
-                throw PlaybackError.engine(reason)
+            guard try await load(source, generation: generation) else {
+                return false
             }
             engine.rate = rate
             playbackNotice = "已切换到备用播放内核"
@@ -369,7 +398,7 @@ final class PlayerViewModel {
 
     private func applyResumePosition() async {
         guard let saved = await progressStore.progress(for: file.id) else { return }
-        // 已经看完的从头播放（自然播完时会删除记录，这里是旧数据的兜底）
+        // 已经看完的从头播放（自然播完后记录仍保留，靠 isFinished 判断）
         guard saved.position > 5, !saved.isFinished else { return }
         if saved.duration > 0, saved.position > saved.duration - 15 { return }
         await waitUntilPlayable()
@@ -417,6 +446,14 @@ final class PlayerViewModel {
 
     private func handleEngineFailure(generation: Int) async {
         if engine is AVPlayerEngine, !usedFallbackEngine {
+            if avPlayerRetries < 1 {
+                // 播放中途失败多半是网络抖动：先用新的条目重试一次，保住画中画 / AirPlay
+                avPlayerRetries += 1
+                await recoverPlayback()
+                if case .ready = phase {
+                    return
+                }
+            }
             if await fallbackToVLCKit(generation: generation) {
                 return // 已换内核并启动了新的进度循环
             }
@@ -475,6 +512,8 @@ final class PlayerViewModel {
         }
         if let id = selectedEmbeddedSubtitleID, engine.subtitleTracks.contains(where: { $0.id == id }) {
             engine.selectSubtitleTrack(id: id)
+            // 字幕按钮的开关状态依据这个名字；轨道列表出来之前它是空的
+            attachedSubtitleName = engine.subtitleTracks.first { $0.id == id }?.name
             subtitleSelectionRestored = true
         }
         if audioSelectionRestored, subtitleSelectionRestored {
@@ -583,6 +622,16 @@ final class PlayerViewModel {
                 // 用户在这个文件上关闭过字幕：不要每次播放又自动挂回来
                 if preference.shouldSkipAutoMatch {
                     userDisabledSubtitle = true
+                    return
+                }
+                // 上次选的是内嵌字幕轨：内核报出轨道列表后再选中它（见 applyPendingTrackSelections），
+                // 不再重新自动匹配外挂字幕
+                if preference.primaryFileName == nil, let trackID = preference.embeddedSubtitleID {
+                    selectedEmbeddedSubtitleID = trackID
+                    userDisabledSubtitle = false
+                    trackSelectionsPending = true
+                    audioSelectionRestored = true
+                    subtitleSelectionRestored = false
                     return
                 }
                 if let name = preference.primaryFileName,
@@ -818,7 +867,8 @@ final class PlayerViewModel {
             primaryFileName: assignedPrimaryName,
             secondaryFileName: secondarySubtitleName,
             offset: mergedOffset,
-            subtitlesDisabled: userDisabledSubtitle
+            subtitlesDisabled: userDisabledSubtitle,
+            embeddedSubtitleID: assignedPrimaryName == nil ? selectedEmbeddedSubtitleID : nil
         )
         await subtitlePreferenceStore.save(preference, for: file.id)
     }
@@ -961,12 +1011,9 @@ final class PlayerViewModel {
         applyPendingTrackSelections()
 
         if engine.state == .ended {
-            if !didFinish {
-                didFinish = true
-                // 自然播完：删除进度记录，不再出现在「继续观看」里
-                let fileID = file.id
-                Task { [progressStore] in await progressStore.remove(fileID: fileID) }
-            }
+            // 进度记录保留：位置已接近结尾，`isFinished` 为真，「继续观看」会过滤掉它，
+            // 详情页据此显示「已看」。不删除的原因是退出播放页时还会保存一次进度，删了又会被写回来。
+            didFinish = true
         } else if engine.state == .playing {
             didFinish = false
         }

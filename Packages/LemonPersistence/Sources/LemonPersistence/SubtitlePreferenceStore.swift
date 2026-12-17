@@ -11,17 +11,22 @@ public struct SubtitlePreference: Codable, Sendable, Equatable {
     /// 用户在这个文件上主动关闭过字幕：下次播放不要再自动匹配。
     /// 旧数据没有该字段，解码为 nil（视为 false）。
     public var subtitlesDisabled: Bool?
+    /// 用户选过的内嵌字幕轨（内核报告的轨道序号）。有值时优先恢复它，而不是重新匹配外挂字幕。
+    /// 旧数据没有该字段，解码为 nil。
+    public var embeddedSubtitleID: Int32?
 
     public init(
         primaryFileName: String? = nil,
         secondaryFileName: String? = nil,
         offset: TimeInterval = 0,
-        subtitlesDisabled: Bool? = nil
+        subtitlesDisabled: Bool? = nil,
+        embeddedSubtitleID: Int32? = nil
     ) {
         self.primaryFileName = primaryFileName
         self.secondaryFileName = secondaryFileName
         self.offset = offset
         self.subtitlesDisabled = subtitlesDisabled
+        self.embeddedSubtitleID = embeddedSubtitleID
     }
 
     /// 是否应该跳过自动匹配（主动关闭过，且之后没有再选择其他字幕）。

@@ -101,7 +101,6 @@ struct PlayerView: View {
 private struct PlayerContent: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
-    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     let model: PlayerViewModel
     let title: String
     let episodes: [GuangyaFile]
@@ -119,6 +118,8 @@ private struct PlayerContent: View {
     @State private var originalBrightness: Double?
     /// 正在拖动进度条：期间控制层不自动隐藏
     @State private var isScrubbing = false
+    /// 本次进入播放页是否锁定过横屏；退出时据此恢复，不依赖当下的 size class（旋转会改变它）
+    @State private var didLockOrientation = false
 
     enum PlayerPanel: String, Identifiable {
         case subtitles
@@ -245,9 +246,10 @@ private struct PlayerContent: View {
         }
         .contentShape(Rectangle())
         .onAppear {
-            // 手机（compact 宽度）进入播放默认横屏；iPad 上不旋转整个 App，播放器全屏呈现即可
-            if horizontalSizeClass == .compact {
+            // iPhone 进入播放默认横屏；iPad 上不旋转整个 App，播放器全屏呈现即可
+            if !DeviceClass.isPad {
                 OrientationManager.lock(to: .landscape)
+                didLockOrientation = true
             }
             if originalBrightness == nil {
                 originalBrightness = BrightnessController.value
@@ -255,8 +257,9 @@ private struct PlayerContent: View {
             scheduleHide()
         }
         .onDisappear {
-            if horizontalSizeClass == .compact {
-                OrientationManager.lock(to: .portrait)
+            if didLockOrientation {
+                OrientationManager.lock(to: nil)
+                didLockOrientation = false
             }
             // 亮度手势改过屏幕亮度：退出播放页后恢复
             if let originalBrightness {
@@ -274,7 +277,7 @@ private struct PlayerContent: View {
                 if !model.isPiPActive {
                     model.pauseForBackground()
                 }
-            } else if phase == .active, horizontalSizeClass == .compact {
+            } else if phase == .active, didLockOrientation {
                 OrientationManager.lock(to: .landscape)
             }
         }
@@ -656,6 +659,12 @@ private struct PlayerContent: View {
                     .foregroundStyle(.white)
                     .multilineTextAlignment(.center)
             }
+            if let notice = model.playbackNotice {
+                Text(notice)
+                    .font(.footnote)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .multilineTextAlignment(.center)
+            }
 
             HStack(spacing: 10) {
                 // 按内容自适应宽度：超过 1 小时的影片显示 H:MM:SS，不会被固定宽度截断
@@ -934,9 +943,10 @@ private struct PlayerContent: View {
         }
     }
 
-    /// 内核报告的字幕轨里，不是我们外挂的那些（外挂字幕在上方按文件列出）。
+    /// 内核报告的字幕轨里，不是我们外挂的那些（外挂字幕在上方按文件列出）；
+    /// 序号为负的是内核的「关闭字幕」占位项，不作为可选轨道显示。
     private var embeddedSubtitleTracks: [PlaybackTrack] {
-        model.engine.subtitleTracks.filter { !$0.isExternal }
+        model.engine.subtitleTracks.filter { !$0.isExternal && $0.id >= 0 }
     }
 
     private func delayButton(_ title: String, _ delta: Double) -> some View {
