@@ -113,6 +113,16 @@ public protocol PlaybackEngine: AnyObject {
     func selectSubtitleTrack(id: Int32?) 
     func addExternalSubtitle(url: URL, encoding: String.Encoding?) async throws
     func removeExternalSubtitles()
+    /// 已缓冲到的位置（秒）；内核不提供时为 0。
+    var bufferedDuration: TimeInterval { get }
+    /// 画面铺满（true）或保持比例完整显示（false）。
+    func setFillMode(_ fill: Bool)
+}
+
+public extension PlaybackEngine {
+    var bufferedDuration: TimeInterval { 0 }
+
+    func setFillMode(_ fill: Bool) {}
 }
 
 /// 播放速度档位（播放页面板与文档共用同一份）。

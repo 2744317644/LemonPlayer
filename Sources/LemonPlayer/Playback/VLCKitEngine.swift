@@ -148,6 +148,11 @@ final class VLCKitEngine: NSObject, PlaybackEngine {
         refreshTracks()
     }
 
+    func setFillMode(_ fill: Bool) {
+        // VLC 的 scaleFactor：0 = 保持比例完整显示，1 = 铺满
+        player.scaleFactor = fill ? 1 : 0
+    }
+
     // MARK: - 轨道
 
     private func refreshTracks() {

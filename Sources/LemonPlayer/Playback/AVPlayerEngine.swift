@@ -21,6 +21,7 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
     private var subtitleTracksValue: [PlaybackTrack] = []
     private var tracksLoaded = false
     private var isLoadingTracks = false
+    private var wantsFill = false
     /// 播到结尾后条目状态会变成「暂停」，用这个标记保住 `.ended`
     private var didPlayToEnd = false
 
@@ -143,6 +144,18 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
     func addExternalSubtitle(url: URL, encoding: String.Encoding?) async throws {}
     func removeExternalSubtitles() {}
 
+    /// 已缓冲到的位置：取已加载时间区间里最靠后的结尾。
+    var bufferedDuration: TimeInterval {
+        guard let item = player.currentItem else { return 0 }
+        let end = item.loadedTimeRanges.map { CMTimeRangeGetEnd($0.timeRangeValue).seconds }.max() ?? 0
+        return end.isFinite ? end : 0
+    }
+
+    func setFillMode(_ fill: Bool) {
+        wantsFill = fill
+        playerLayer?.videoGravity = fill ? .resizeAspectFill : .resizeAspect
+    }
+
     // MARK: - 轨道
 
     private func selectTrack(id: Int32?, characteristic: AVMediaCharacteristic) {
@@ -188,6 +201,7 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
     func attachPlayerLayer(_ layer: AVPlayerLayer) {
         playerLayer = layer
         layer.player = player
+        layer.videoGravity = wantsFill ? .resizeAspectFill : .resizeAspect
         if AVPictureInPictureController.isPictureInPictureSupported() {
             pipController = AVPictureInPictureController(playerLayer: layer)
         }

@@ -1,5 +1,5 @@
 /// 全项目共享的基础类型与常量。
 public enum LemonCore {
-    public static let version = "2.8.0"
-    public static let build = "37"
+    public static let version = "2.9.0"
+    public static let build = "38"
 }

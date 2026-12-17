@@ -269,7 +269,8 @@ struct LibrarySplitView: View {
                 files: target.series.episodes.map {
                     GuangyaFile(id: $0.id, parentID: $0.parentID, name: $0.fileName, size: 0, kind: .video)
                 },
-                startIndex: target.index
+                startIndex: target.index,
+                seriesTitle: target.series.title
             )
         }
         return PlaybackQueue(

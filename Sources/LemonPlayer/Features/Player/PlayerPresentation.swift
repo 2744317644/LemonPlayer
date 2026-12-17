@@ -16,10 +16,13 @@ enum DeviceClass {
 struct PlaybackQueue: Identifiable, Hashable {
     let files: [GuangyaFile]
     let startIndex: Int
+    /// 番剧名（从媒体库进入时有）：播放页标题显示为「番剧名 · 第 N 集」
+    var seriesTitle: String?
 
-    init(files: [GuangyaFile], startIndex: Int) {
+    init(files: [GuangyaFile], startIndex: Int, seriesTitle: String? = nil) {
         self.files = files
         self.startIndex = max(0, min(startIndex, max(0, files.count - 1)))
+        self.seriesTitle = seriesTitle
         self.id = "\(files.first?.id ?? "empty")#\(self.startIndex)#\(files.count)"
     }
 
@@ -48,11 +51,11 @@ private struct PlayerPresentationModifier: ViewModifier {
     func body(content: Content) -> some View {
         if DeviceClass.isPad {
             content.fullScreenCover(item: $queue) { item in
-                PlayerView(files: item.files, startIndex: item.startIndex)
+                PlayerView(files: item.files, startIndex: item.startIndex, seriesTitle: item.seriesTitle)
             }
         } else {
             content.navigationDestination(item: $queue) { item in
-                PlayerView(files: item.files, startIndex: item.startIndex)
+                PlayerView(files: item.files, startIndex: item.startIndex, seriesTitle: item.seriesTitle)
             }
         }
     }

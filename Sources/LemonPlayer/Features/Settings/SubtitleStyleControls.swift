@@ -2,6 +2,27 @@ import SwiftUI
 import LemonPersistence
 import LemonSubtitle
 
+/// 字幕样式预览：一行示例字幕按当前样式实时渲染，放在编辑控件上方。
+struct SubtitleStylePreview: View {
+    let style: SubtitleStyle
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: AppRadius.tag, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color(red: 0.25, green: 0.45, blue: 0.65), Color(red: 0.12, green: 0.2, blue: 0.3)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            SubtitleOverlayView(lines: ["字幕预览：字号、颜色与描边"], style: style)
+                .padding(.vertical, AppSpacing.l)
+        }
+        .frame(height: 96)
+    }
+}
+
 /// 字幕样式编辑控件（设置页与播放页共用）：字号、文字颜色、描边、背景、底部边距都能改，改动实时生效。
 struct SubtitleStyleControls: View {
     @Binding var style: SubtitleStyle
@@ -104,6 +125,7 @@ struct SubtitleStyleSettingsView: View {
     var body: some View {
         Form {
             Section {
+                SubtitleStylePreview(style: style)
                 SubtitleStyleControls(style: $style)
             } footer: {
                 Text("全局生效，播放中的字幕会立即按新样式显示。")

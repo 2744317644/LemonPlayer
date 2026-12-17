@@ -49,6 +49,12 @@ final class PlayerViewModel {
     private(set) var didFinish = false
     /// 引擎缓冲中（UI 显示转圈）
     private(set) var isBuffering = false
+    /// 已缓冲到的位置占时长的比例（进度条上的浅色部分）
+    private(set) var bufferedFraction: Double = 0
+    /// 画面铺满（true）或保持比例完整显示（false），双指手势切换
+    private(set) var isFillMode = false
+    /// 长按临时倍速之前的倍速
+    @ObservationIgnored private var rateBeforeBoost: Float?
     /// 用户选过的内嵌音轨 / 内嵌字幕轨：切换内核、断线恢复后要重新应用
     private(set) var selectedAudioTrackID: Int32?
     private(set) var selectedEmbeddedSubtitleID: Int32?
@@ -312,6 +318,7 @@ final class PlayerViewModel {
                 return false
             }
             engine.rate = rate
+            engine.setFillMode(isFillMode)
             playbackNotice = "已切换到备用播放内核"
             scheduleNoticeClear()
             if position > 1 {
@@ -387,11 +394,35 @@ final class PlayerViewModel {
     }
 
     func setRate(_ newRate: Float) {
+        applyRate(newRate)
+        // 非结构化 Task：按钮所在的 Task 结束后仍要写盘
+        Task { await rateStore.save(newRate) }
+    }
+
+    private func applyRate(_ newRate: Float) {
         rate = newRate
         engine.rate = newRate
         updateNowPlaying()
-        // 非结构化 Task：按钮所在的 Task 结束后仍要写盘
-        Task { await rateStore.save(newRate) }
+    }
+
+    /// 长按临时 2 倍速：按住期间生效，不写入记忆。
+    func beginRateBoost() {
+        guard rateBeforeBoost == nil else { return }
+        rateBeforeBoost = rate
+        applyRate(min(rate * 2, PlaybackRates.options.last ?? 3))
+    }
+
+    /// 松开后恢复原来的倍速。
+    func endRateBoost() {
+        guard let previous = rateBeforeBoost else { return }
+        rateBeforeBoost = nil
+        applyRate(previous)
+    }
+
+    /// 切换画面比例：铺满 / 保持比例。
+    func toggleFillMode() {
+        isFillMode.toggle()
+        engine.setFillMode(isFillMode)
     }
 
     // MARK: - 断点续播
@@ -994,6 +1025,7 @@ final class PlayerViewModel {
         if duration == 0 {
             duration = engine.duration
         }
+        bufferedFraction = duration > 0 ? min(engine.bufferedDuration / duration, 1) : 0
         switch engine.state {
         case .playing:
             isPlaying = true

@@ -9,14 +9,19 @@ import LemonSubtitle
 struct PlayerView: View {
     private let files: [GuangyaFile]
     private let demoSource: PlaybackSource?
+    /// 番剧名（从媒体库进入时有）：播放页标题显示为「番剧名 · 第 N 集」
+    private let seriesTitle: String?
     @State private var index: Int
 
     @Environment(SessionStore.self) private var session
     @State private var model: PlayerViewModel?
+    /// 用户在结尾倒计时卡片上取消了本次自动连播
+    @State private var autoAdvanceCancelled = false
 
     init(file: GuangyaFile) {
         files = [file]
         demoSource = nil
+        seriesTitle = nil
         _index = State(initialValue: 0)
     }
 
@@ -25,12 +30,14 @@ struct PlayerView: View {
         let displayName = demoSource.title.isEmpty ? "演示视频" : demoSource.title
         files = [GuangyaFile(id: "demo", parentID: "", name: displayName, size: 0, kind: .video)]
         self.demoSource = demoSource
+        seriesTitle = nil
         _index = State(initialValue: 0)
     }
 
-    init(files: [GuangyaFile], startIndex: Int = 0) {
+    init(files: [GuangyaFile], startIndex: Int = 0, seriesTitle: String? = nil) {
         self.files = files
         self.demoSource = nil
+        self.seriesTitle = seriesTitle
         _index = State(initialValue: min(max(0, startIndex), max(0, files.count - 1)))
     }
 
@@ -39,18 +46,41 @@ struct PlayerView: View {
         return files[index]
     }
 
+    /// 播放页标题：从媒体库进入时是「番剧名 · 第 N 集」，否则是清理过的文件名（原始文件名放在「更多」里）。
+    private func displayTitle(for file: GuangyaFile?) -> String {
+        guard let file else { return "播放" }
+        if let seriesTitle {
+            if let episode = MediaNameParser.detectEpisode(in: file.name) {
+                return "\(seriesTitle) · 第 \(episode) 集"
+            }
+            return seriesTitle
+        }
+        let cleaned = SeriesFolderResolver.cleanTitle(file.name)
+        return cleaned.isEmpty ? file.name : cleaned
+    }
+
     var body: some View {
         Group {
             if let model {
                 PlayerContent(
                     model: model,
-                    title: currentFile?.name ?? "播放",
+                    title: displayTitle(for: currentFile),
+                    fileName: currentFile?.name ?? "",
                     episodes: files,
                     currentIndex: index,
+                    hasNextEpisode: index + 1 < files.count,
+                    hasPreviousEpisode: index > 0,
+                    autoAdvanceCancelled: $autoAdvanceCancelled,
                     onSelectEpisode: { selected in
                         guard selected != index, files.indices.contains(selected) else { return }
                         model.stop(deactivatingAudioSession: false)
                         index = selected
+                    },
+                    onNextEpisode: {
+                        advanceToNextEpisode()
+                    },
+                    onPreviousEpisode: {
+                        goToPreviousEpisode()
                     }
                 )
             } else {
@@ -63,7 +93,8 @@ struct PlayerView: View {
         .toolbar(.hidden, for: .tabBar)
         .statusBarHidden(true)
         .task(id: index) {
-            // 切换剧集时不停用音频会话：停用会通知其他 App 恢复播放，两集之间会听到别的声音
+            // 切换剧集：停用音频会话会通知其他 App 恢复播放，两集之间会听到别的声音
+            autoAdvanceCancelled = false
             model?.stop(deactivatingAudioSession: false)
             model = nil
             guard let file = currentFile else { return }
@@ -83,7 +114,8 @@ struct PlayerView: View {
             await created.start()
         }
         .onChange(of: model?.didFinish) { _, finished in
-            guard finished == true else { return }
+            // 用户在倒计时卡片上点过「取消」：播完停在结束卡片上，不自动跳到下一集
+            guard finished == true, !autoAdvanceCancelled else { return }
             advanceToNextEpisode()
         }
         .onDisappear {
@@ -96,21 +128,44 @@ struct PlayerView: View {
         model?.stop(deactivatingAudioSession: false)
         index += 1
     }
+
+    private func goToPreviousEpisode() {
+        guard index > 0 else { return }
+        model?.stop(deactivatingAudioSession: false)
+        index -= 1
+    }
+}
+
+/// 播放页中间的手势提示：图标 + 文字，可以带一条进度（亮度 / 音量）。
+private struct PlayerHUD: Equatable {
+    let icon: String
+    let text: String
+    var fraction: Double?
 }
 
 private struct PlayerContent: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     let model: PlayerViewModel
+    /// 显示用的标题（「番剧名 · 第 N 集」）
     let title: String
+    /// 原始文件名，显示在「更多」面板里
+    let fileName: String
     let episodes: [GuangyaFile]
     let currentIndex: Int
+    let hasNextEpisode: Bool
+    let hasPreviousEpisode: Bool
+    /// 用户取消了本次自动连播
+    @Binding var autoAdvanceCancelled: Bool
     let onSelectEpisode: (Int) -> Void
+    let onNextEpisode: () -> Void
+    let onPreviousEpisode: () -> Void
+
     @State private var showControls = true
     @State private var isLocked = false
     @State private var showFontImporter = false
     @State private var activePanel: PlayerPanel?
-    @State private var hud: String?
+    @State private var hud: PlayerHUD?
     @State private var dragStartBrightness: Double?
     @State private var dragStartVolume: Float?
     @State private var hideTask: Task<Void, Never>?
@@ -120,6 +175,10 @@ private struct PlayerContent: View {
     @State private var isScrubbing = false
     /// 本次进入播放页是否锁定过横屏；退出时据此恢复，不依赖当下的 size class（旋转会改变它）
     @State private var didLockOrientation = false
+    /// 快进 / 快退的次数，用来触发触感反馈
+    @State private var seekCount = 0
+    /// 长按临时倍速是否生效中
+    @State private var isRateBoosting = false
 
     enum PlayerPanel: String, Identifiable {
         case subtitles
@@ -204,21 +263,37 @@ private struct PlayerContent: View {
                             .animation(.easeInOut(duration: 0.2), value: model.isBuffering)
                     }
 
+                    // 结尾倒计时：提前告知要连播下一集，可以取消
+                    if let countdown = nextEpisodeCountdown {
+                        nextEpisodeCard(countdown)
+                    }
+
                     // 最后一集播完：提供重播 / 选集，而不是停在最后一帧
                     if model.didFinish {
                         endedCard
                     }
 
                     if let hud {
-                        Text(hud)
-                            .font(.headline)
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 8)
-                            .background(.black.opacity(0.65))
-                            .clipShape(Capsule())
-                            .transition(.opacity)
-                            .animation(.easeOut(duration: 0.15), value: hud)
+                        // 手势提示：图标 + 文字，亮度 / 音量再带一条进度
+                        VStack(spacing: AppSpacing.s) {
+                            Image(systemName: hud.icon)
+                                .font(.title2.weight(.semibold))
+                            Text(hud.text)
+                                .font(.headline)
+                            if let fraction = hud.fraction {
+                                ThinProgressBar(fraction: fraction, color: .white)
+                                    .frame(width: 160)
+                            }
+                        }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, AppSpacing.l)
+                        .padding(.vertical, AppSpacing.m)
+                        .background(
+                            .black.opacity(0.55),
+                            in: RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous)
+                        )
+                        .transition(.opacity)
+                        .animation(.easeOut(duration: 0.15), value: hud)
                     }
 
                     controls
@@ -282,6 +357,18 @@ private struct PlayerContent: View {
             }
         }
         .simultaneousGesture(edgeSwipe)
+        // 双指缩放：切换画面比例（铺满 / 保持比例）
+        .gesture(
+            MagnifyGesture().onEnded { value in
+                guard abs(value.magnification - 1) > 0.15 else { return }
+                model.toggleFillMode()
+                showHUD(PlayerHUD(icon: "arrow.up.left.and.arrow.down.right", text: model.isFillMode ? "画面：铺满" : "画面：保持比例"))
+            }
+        )
+        // 轻触感反馈：播放 / 暂停、锁定、快进快退
+        .sensoryFeedback(.impact(weight: .light), trigger: model.isPlaying)
+        .sensoryFeedback(.impact(weight: .medium), trigger: isLocked)
+        .sensoryFeedback(.selection, trigger: seekCount)
         .fileImporter(
             isPresented: $showFontImporter,
             allowedContentTypes: [.font],
@@ -374,12 +461,13 @@ private struct PlayerContent: View {
             Color.clear
                 .contentShape(Rectangle())
                 .simultaneousGesture(tapZone {
-                    flashHUD("快退 10 秒")
+                    showHUD(PlayerHUD(icon: "gobackward.10", text: "快退 10 秒"))
+                    seekCount += 1
                     model.seek(to: max(0, model.currentTime - 10))
                     scheduleHide()
                 })
                 .gesture(verticalDrag(side: .brightness))
-            // 中间双击播放/暂停
+            // 中间双击播放/暂停；长按临时 2 倍速
             Color.clear
                 .contentShape(Rectangle())
                 .simultaneousGesture(tapZone {
@@ -387,15 +475,78 @@ private struct PlayerContent: View {
                     showControls = true
                     scheduleHide()
                 })
+                .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30) {
+                    // 按满 0.5 秒才开始加速，和单击显示控制层区分开
+                    model.beginRateBoost()
+                    isRateBoosting = true
+                    showHUD(PlayerHUD(icon: "forward.fill", text: "2 倍速（松开恢复）"), hold: true)
+                } onPressingChanged: { pressing in
+                    guard !pressing else { return }
+                    if isRateBoosting {
+                        isRateBoosting = false
+                        model.endRateBoost()
+                        showHUD(PlayerHUD(icon: "forward.fill", text: "\(PlaybackRates.label(model.rate)) 倍速"))
+                    }
+                }
             // 右侧双击快进 + 上下滑动音量
             Color.clear
                 .contentShape(Rectangle())
                 .simultaneousGesture(tapZone {
-                    flashHUD("快进 10 秒")
+                    showHUD(PlayerHUD(icon: "goforward.10", text: "快进 10 秒"))
+                    seekCount += 1
                     model.seek(to: min(model.duration, model.currentTime + 10))
                     scheduleHide()
                 })
                 .gesture(verticalDrag(side: .volume))
+        }
+    }
+
+    /// 距结束不足 5 秒、且还有下一集时的剩余秒数；用户取消后不再出现。
+    private var nextEpisodeCountdown: Int? {
+        guard hasNextEpisode, !autoAdvanceCancelled, !model.didFinish, model.duration > 0 else { return nil }
+        let remaining = model.duration - model.currentTime
+        guard remaining > 0, remaining < 5 else { return nil }
+        return Int(remaining.rounded(.up))
+    }
+
+    /// 结尾倒计时卡片：「即将播放 第 N+1 集」，带「取消」。
+    private func nextEpisodeCard(_ countdown: Int) -> some View {
+        let nextNumber = episodes.indices.contains(currentIndex + 1)
+            ? (MediaNameParser.detectEpisode(in: episodes[currentIndex + 1].name) ?? currentIndex + 2)
+            : currentIndex + 2
+        return HStack(spacing: AppSpacing.xl) {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text("即将播放 第 \(nextNumber) 集")
+                    .font(.subheadline.weight(.semibold))
+                Text("\(countdown) 秒后开始")
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.75))
+                    .monospacedDigit()
+            }
+            Button("取消") {
+                autoAdvanceCancelled = true
+            }
+            .buttonStyle(.bordered)
+            .tint(.white)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, AppSpacing.l)
+        .padding(.vertical, AppSpacing.m)
+        .background(
+            .black.opacity(0.6),
+            in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
+        )
+        .offset(y: -64)
+    }
+
+    /// 双击快进/快退、调整亮度音量时短暂显示提示。
+    /// - Parameter hold: 为 true 时提示不会自动消失（松手后再换一条会自动消失的提示）。
+    private func showHUD(_ value: PlayerHUD, hold: Bool = false) {
+        hud = value
+        guard !hold else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(800))
+            if hud == value { hud = nil }
         }
     }
 
@@ -445,7 +596,7 @@ private struct PlayerContent: View {
                     let delta = -Double(value.translation.height) / 250
                     let next = min(max((dragStartBrightness ?? 0.5) + delta, 0), 1)
                     BrightnessController.set(next)
-                    hud = "亮度 \(Int(next * 100))%"
+                    hud = PlayerHUD(icon: "sun.max", text: "亮度 \(Int(next * 100))%", fraction: next)
                 case .volume:
                     if dragStartVolume == nil {
                         // 滑杆还没创建时取不到系统音量：从中等音量起算，而不是从 0（静音）开始
@@ -454,7 +605,7 @@ private struct PlayerContent: View {
                     let delta = Float(-value.translation.height) / 250
                     let next = min(max((dragStartVolume ?? 0.5) + delta, 0), 1)
                     VolumeController.shared.set(next)
-                    hud = "音量 \(Int(next * 100))%"
+                    hud = PlayerHUD(icon: "speaker.wave.2.fill", text: "音量 \(Int(next * 100))%", fraction: Double(next))
                 }
             }
             .onEnded { _ in
@@ -645,10 +796,10 @@ private struct PlayerContent: View {
     }
 
     private var bottomBar: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: AppSpacing.m) {
             if let notice = model.subtitleNotice {
                 Text(notice)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.footnote)
                     .foregroundStyle(.orange)
                     .multilineTextAlignment(.center)
             }
@@ -665,7 +816,7 @@ private struct PlayerContent: View {
                     .multilineTextAlignment(.center)
             }
 
-            HStack(spacing: 10) {
+            HStack(spacing: AppSpacing.m) {
                 // 按内容自适应宽度：超过 1 小时的影片显示 H:MM:SS，不会被固定宽度截断
                 Text(model.formattedPosition)
                     .font(.caption.monospacedDigit())
@@ -675,6 +826,7 @@ private struct PlayerContent: View {
                 PlayerProgressBar(
                     current: model.currentTime,
                     duration: model.duration,
+                    buffered: model.bufferedFraction,
                     onScrubbingChanged: { scrubbing in
                         isScrubbing = scrubbing
                         if scrubbing {
@@ -697,71 +849,106 @@ private struct PlayerContent: View {
                     .fixedSize()
             }
 
-            HStack(spacing: 26) {
-                Spacer(minLength: 0)
-
-                Button {
+            // 主行：上一集 / 快退 / 播放暂停 / 快进 / 下一集
+            HStack(spacing: AppSpacing.xl) {
+                controlButton("backward.end.fill", "上一集", enabled: hasPreviousEpisode) {
+                    onPreviousEpisode()
+                    scheduleHide()
+                }
+                controlButton("gobackward.10", "快退 10 秒") {
+                    seekCount += 1
                     model.seek(to: max(0, model.currentTime - 10))
                     scheduleHide()
-                } label: {
-                    Image(systemName: "gobackward.10")
                 }
-                .accessibilityLabel("快退 10 秒")
-
                 Button {
                     model.togglePlay()
                     scheduleHide()
                 } label: {
                     Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                        .font(.system(size: 32, weight: .medium))
+                        .frame(width: 48, height: 48)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel(model.isPlaying ? "暂停" : "播放")
-
-                Button {
+                controlButton("goforward.10", "快进 10 秒") {
+                    seekCount += 1
                     model.seek(to: min(model.duration, model.currentTime + 10))
                     scheduleHide()
-                } label: {
-                    Image(systemName: "goforward.10")
                 }
-                .accessibilityLabel("快进 10 秒")
+                controlButton("forward.end.fill", "下一集", enabled: hasNextEpisode) {
+                    onNextEpisode()
+                    scheduleHide()
+                }
+            }
+            .foregroundStyle(.white)
 
-                Button {
+            // 次行：倍速 / 音轨 / 字幕 / 字幕设置（小图标 + 文字）
+            HStack(spacing: AppSpacing.xl) {
+                secondaryButton(
+                    "speedometer",
+                    PlaybackRates.label(model.rate),
+                    accessibility: "播放速度"
+                ) {
                     openPanel(.speed)
-                } label: {
-                    Text("\(Double(model.rate), specifier: "%g")x")
-                        .font(.caption.weight(.semibold))
                 }
-                .accessibilityLabel("播放速度")
-
-                Button {
+                secondaryButton("waveform", "音轨", accessibility: "音轨") {
                     openPanel(.audio)
-                } label: {
-                    Image(systemName: "waveform")
                 }
-                .accessibilityLabel("音轨")
-
-                Button {
+                secondaryButton(
+                    model.attachedSubtitleName == nil ? "captions.bubble" : "captions.bubble.fill",
+                    "字幕",
+                    accessibility: "字幕"
+                ) {
                     openPanel(.subtitles)
-                } label: {
-                    Image(systemName: model.attachedSubtitleName == nil ? "captions.bubble" : "captions.bubble.fill")
                 }
-                .accessibilityLabel("字幕")
-
-                Button {
+                secondaryButton("textformat.size", "字幕设置", accessibility: "字幕设置") {
                     openPanel(.style)
-                } label: {
-                    Image(systemName: "textformat.size")
                 }
-                .accessibilityLabel("字幕设置")
-
-                Spacer(minLength: 0)
             }
             .foregroundStyle(.white)
         }
-        .padding(.horizontal, 18)
-        .padding(.bottom, 14)
+        .padding(.horizontal, AppSpacing.l)
+        .padding(.bottom, AppSpacing.m + AppSpacing.xs)
     }
 
-    // MARK: - 右侧弹出面板
+    /// 主行按钮：24pt 图标，可点区域 44pt。
+    private func controlButton(
+        _ symbol: String,
+        _ accessibility: String,
+        enabled: Bool = true,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 24, weight: .medium))
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.35)
+        .accessibilityLabel(accessibility)
+    }
+
+    /// 次行按钮：小图标 + 文字标签。
+    private func secondaryButton(
+        _ symbol: String,
+        _ text: String,
+        accessibility: String,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            VStack(spacing: AppSpacing.xs) {
+                Image(systemName: symbol)
+                    .font(.system(size: 18, weight: .medium))
+                Text(text)
+                    .font(.caption2)
+                    .lineLimit(1)
+            }
+            .frame(minWidth: 48, minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .accessibilityLabel(accessibility)
+    }
 
     /// 面板内容放不下时（如横屏下的字幕面板）改为内部滚动，而不是把整个播放器撑大。
     private func panelCard(_ panel: PlayerPanel) -> some View {
@@ -803,18 +990,28 @@ private struct PlayerContent: View {
         VStack(alignment: .leading, spacing: 2) {
             Text("更多")
                 .font(.headline)
-                .padding(.horizontal, 8)
-                .padding(.bottom, 4)
+                .padding(.horizontal, AppSpacing.s)
+                .padding(.bottom, AppSpacing.xs)
+
+            // 原始文件名只在这里显示
+            Text(fileName)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(3)
+                .padding(.horizontal, AppSpacing.s)
+                .padding(.bottom, AppSpacing.s)
 
             if episodes.count > 1 {
-                panelRowButton("选集（\(currentIndex + 1)/\(episodes.count)）") { openPanel(.episodes) }
+                panelRowButton("选集（\(currentIndex + 1)/\(episodes.count)）", systemImage: "list.bullet") {
+                    openPanel(.episodes)
+                }
             }
-            panelRowButton("字幕") { openPanel(.subtitles) }
-            panelRowButton("音轨") { openPanel(.audio) }
-            panelRowButton("播放速度") { openPanel(.speed) }
-            panelRowButton("字幕设置") { openPanel(.style) }
-            Divider().padding(.vertical, 4)
-            panelRowButton("锁定屏幕") {
+            panelRowButton("字幕", systemImage: "captions.bubble") { openPanel(.subtitles) }
+            panelRowButton("音轨", systemImage: "waveform") { openPanel(.audio) }
+            panelRowButton("播放速度", systemImage: "speedometer") { openPanel(.speed) }
+            panelRowButton("字幕设置", systemImage: "textformat.size") { openPanel(.style) }
+            Divider().padding(.vertical, AppSpacing.s)
+            panelRowButton("锁定屏幕", systemImage: "lock") {
                 withAnimation {
                     isLocked = true
                     showControls = false
@@ -824,43 +1021,25 @@ private struct PlayerContent: View {
         }
     }
 
-    /// 双击快进/快退时短暂显示提示。
-    private func flashHUD(_ text: String) {
-        hud = text
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(800))
-            if hud == text { hud = nil }
-        }
-    }
-
     /// 同文件夹选集（VidHub 左侧选集）。
     private var episodesPanel: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("选集（\(currentIndex + 1)/\(episodes.count)）")
                 .font(.headline)
-                .padding(.horizontal, 8)
-                .padding(.bottom, 4)
+                .padding(.horizontal, AppSpacing.s)
+                .padding(.bottom, AppSpacing.xs)
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(episodes.enumerated()), id: \.offset) { offset, episode in
-                        Button {
+                        panelRowButton(
+                            SeriesFolderResolver.cleanTitle(episode.name),
+                            systemImage: offset == currentIndex ? "play.circle.fill" : "circle",
+                            isSelected: offset == currentIndex
+                        ) {
                             activePanel = nil
                             onSelectEpisode(offset)
-                        } label: {
-                            HStack(spacing: 8) {
-                                Image(systemName: offset == currentIndex ? "play.circle.fill" : "circle")
-                                    .font(.footnote)
-                                Text(SeriesFolderResolver.cleanTitle(episode.name))
-                                    .font(.subheadline)
-                                    .lineLimit(1)
-                                Spacer()
-                            }
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 7)
-                            .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
                     }
                 }
             }
@@ -874,70 +1053,91 @@ private struct PlayerContent: View {
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, AppSpacing.s)
                 .padding(.bottom, 2)
 
-            panelRowButton("关闭字幕", isSelected: model.attachedSubtitleName == nil) { model.disableSubtitles() }
-            panelRowButton("重新匹配同目录字幕") { Task { await model.autoAttachSubtitle() } }
+            panelRowButton("关闭字幕", systemImage: "eye.slash", isSelected: model.attachedSubtitleName == nil) {
+                model.disableSubtitles()
+            }
+            panelRowButton("重新匹配同目录字幕", systemImage: "arrow.triangle.2.circlepath") {
+                Task { await model.autoAttachSubtitle() }
+            }
 
             // 视频文件自带的字幕轨（MKV 内封字幕、MP4/HLS 字幕）
             if !embeddedSubtitleTracks.isEmpty {
-                Divider().padding(.vertical, 4)
+                Divider().padding(.vertical, AppSpacing.s)
                 Text("内嵌字幕")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, AppSpacing.s)
                 ForEach(embeddedSubtitleTracks) { track in
-                    panelRowButton(track.name, isSelected: model.selectedEmbeddedSubtitleID == track.id) {
+                    panelRowButton(track.name, systemImage: "captions.bubble", isSelected: model.selectedEmbeddedSubtitleID == track.id) {
                         model.selectEmbeddedSubtitle(id: track.id)
                     }
                 }
             }
 
-            Divider().padding(.vertical, 4)
+            Divider().padding(.vertical, AppSpacing.s)
             Text("字幕延迟（字幕比声音晚就调大）")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-                .padding(.horizontal, 8)
-            HStack(spacing: 8) {
+                .padding(.horizontal, AppSpacing.s)
+            HStack(spacing: AppSpacing.s) {
                 delayButton("-0.5s", -0.5)
                 delayButton("-0.1s", -0.1)
                 delayButton("+0.1s", 0.1)
                 delayButton("+0.5s", 0.5)
             }
-            .padding(.horizontal, 8)
-            panelRowButton("重置延迟（当前 \(String(format: "%+.1f", model.subtitleOffsetValue))s）") {
+            .padding(.horizontal, AppSpacing.s)
+            panelRowButton(
+                "重置延迟（当前 \(String(format: "%+.1f", model.subtitleOffsetValue))s）",
+                systemImage: "arrow.counterclockwise"
+            ) {
                 Task { await model.resetSubtitleOffset() }
             }
-            Divider().padding(.vertical, 4)
+            Divider().padding(.vertical, AppSpacing.s)
+
             ForEach(model.subtitleCandidates) { candidate in
-                HStack {
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
                     Text("\(candidate.fileName) · \(candidate.language.displayName)")
                         .font(.subheadline)
                         .lineLimit(1)
-                    Spacer()
-                    Button("主") { Task { await model.attachCandidate(candidate) } }
+                    HStack(spacing: AppSpacing.s) {
+                        Button {
+                            Task { await model.attachCandidate(candidate) }
+                        } label: {
+                            Label("设为主字幕", systemImage: "star.fill")
+                        }
                         .buttonStyle(.bordered)
-                    Button("副") { Task { await model.attachSecondary(candidate) } }
+                        .controlSize(.small)
+                        Button {
+                            Task { await model.attachSecondary(candidate) }
+                        } label: {
+                            Label("设为副字幕", systemImage: "star")
+                        }
                         .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    }
                 }
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
+                .padding(.horizontal, AppSpacing.s)
+                .padding(.vertical, AppSpacing.xs)
             }
             if model.subtitleCandidates.isEmpty {
                 Text("同目录未找到字幕")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, AppSpacing.s)
             }
-            Divider().padding(.vertical, 4)
-            panelRowButton("字幕设置（字号 / 颜色 / 描边 / 背景）") { openPanel(.style) }
-            panelRowButton("导入 ASS 字体…") { showFontImporter = true }
+            Divider().padding(.vertical, AppSpacing.s)
+            panelRowButton("字幕设置（字号 / 颜色 / 描边 / 背景）", systemImage: "textformat.size") {
+                openPanel(.style)
+            }
+            panelRowButton("导入 ASS 字体…", systemImage: "doc.badge.plus") { showFontImporter = true }
             if SubtitleFontStore.count > 0 {
                 Text("已导入字体 \(SubtitleFontStore.count) 个（重播生效）")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, AppSpacing.s)
             }
         }
     }
@@ -955,17 +1155,21 @@ private struct PlayerContent: View {
             Text(title)
                 .font(.caption.monospacedDigit())
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 6)
+                .padding(.vertical, AppSpacing.xs + 2)
         }
         .buttonStyle(.bordered)
     }
 
     private var audioPanel: some View {
         VStack(alignment: .leading, spacing: 2) {
+            Text("音轨")
+                .font(.headline)
+                .padding(.horizontal, AppSpacing.s)
+                .padding(.bottom, AppSpacing.xs)
             // 没有手动选过时，默认生效的是第一条音轨
             let activeID = model.selectedAudioTrackID ?? model.engine.audioTracks.first?.id
             ForEach(model.engine.audioTracks) { track in
-                panelRowButton(track.name, isSelected: activeID == track.id) {
+                panelRowButton(track.name, systemImage: "waveform", isSelected: activeID == track.id) {
                     model.selectAudioTrack(id: track.id)
                 }
             }
@@ -973,13 +1177,17 @@ private struct PlayerContent: View {
                 Text("无音轨信息")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-                    .padding(.horizontal, 8)
+                    .padding(.horizontal, AppSpacing.s)
             }
         }
     }
 
     private var speedPanel: some View {
         VStack(alignment: .leading, spacing: 2) {
+            Text("播放速度")
+                .font(.headline)
+                .padding(.horizontal, AppSpacing.s)
+                .padding(.bottom, AppSpacing.xs)
             ForEach(PlaybackRates.options, id: \.self) { value in
                 panelRowButton(PlaybackRates.label(value), isSelected: abs(model.rate - value) < 0.01) {
                     model.setRate(value)
@@ -989,10 +1197,13 @@ private struct PlayerContent: View {
     }
 
     private var stylePanel: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: AppSpacing.m) {
             Text("字幕设置")
                 .font(.headline)
-                .padding(.horizontal, 8)
+                .padding(.horizontal, AppSpacing.s)
+
+            // 示例字幕实时反映字号、颜色、描边与背景的效果
+            SubtitleStylePreview(style: model.subtitleStyle)
 
             // 字号 / 边距 / 描边 / 背景都能在这里直接调，改动实时生效
             SubtitleStyleControls(
@@ -1001,34 +1212,50 @@ private struct PlayerContent: View {
                     set: { model.updateStyle($0) }
                 )
             )
-            .padding(.horizontal, 8)
+            .padding(.horizontal, AppSpacing.s)
         }
     }
 
-    /// 面板里的一行按钮；`isSelected` 为 true 时在前面打勾（当前倍速 / 音轨 / 字幕轨）。
-    private func panelRowButton(_ title: String, isSelected: Bool = false, action: @escaping () -> Void) -> some View {
+    /// 面板里的一行按钮：行高 44，可带前导图标；`isSelected` 为 true 时右侧显示强调色实心圆加勾。
+    private func panelRowButton(
+        _ title: String,
+        systemImage: String? = nil,
+        isSelected: Bool = false,
+        action: @escaping () -> Void
+    ) -> some View {
         Button {
             action()
         } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "checkmark")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.yellow)
-                    .opacity(isSelected ? 1 : 0)
-                    // 隐藏的勾选图标不参与无障碍：否则每一行都会被读成「已选中」
-                    .accessibilityHidden(true)
+            HStack(spacing: AppSpacing.m) {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .font(.subheadline)
+                        .foregroundStyle(isSelected ? AppColors.accent : Color.secondary)
+                        .frame(width: 22)
+                }
                 Text(title)
+                    .lineLimit(1)
                 Spacer(minLength: 0)
+                // 当前选中项：实心圆加勾；未选中时占位但不显示，也不参与无障碍
+                ZStack {
+                    Circle()
+                        .fill(AppColors.accent)
+                    Image(systemName: "checkmark")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(.black)
+                }
+                .frame(width: 18, height: 18)
+                .opacity(isSelected ? 1 : 0)
+                .accessibilityHidden(true)
             }
             .font(.subheadline)
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
+            .padding(.horizontal, AppSpacing.s)
+            .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(isSelected ? .isSelected : [])
     }
-
 
     private func scheduleHide() {
         // 拖动进度条期间不隐藏控制层，避免它在手指下面消失
@@ -1043,10 +1270,12 @@ private struct PlayerContent: View {
 
 }
 
-/// 自定义进度条：点击任意位置直接跳转，拖动时显示目标时间。
+/// 自定义进度条：点击任意位置直接跳转，拖动时显示目标时间，圆点在拖动时放大；浅色部分是已缓冲的区间。
 private struct PlayerProgressBar: View {
     let current: Double
     let duration: Double
+    /// 已缓冲的比例
+    var buffered: Double = 0
     var onScrubbingChanged: (Bool) -> Void = { _ in }
     let onSeek: (Double) -> Void
 
@@ -1057,6 +1286,7 @@ private struct PlayerProgressBar: View {
             let width = max(proxy.size.width, 1)
             let total = max(duration, 1)
             let progress = min(max((dragValue ?? current) / total, 0), 1)
+            let bufferedProgress = min(max(max(buffered, progress), 0), 1)
 
             ZStack(alignment: .topLeading) {
                 ZStack(alignment: .leading) {
@@ -1064,13 +1294,22 @@ private struct PlayerProgressBar: View {
                         .fill(.white.opacity(0.25))
                         .frame(height: 4)
 
+                    // 已缓冲的区间（内核不提供时没有这一段）
+                    if bufferedProgress > progress {
+                        Capsule()
+                            .fill(.white.opacity(0.4))
+                            .frame(width: width * bufferedProgress, height: 4)
+                    }
+
                     Capsule()
-                        .fill(.yellow)
+                        .fill(AppColors.accent)
                         .frame(width: width * progress, height: 4)
 
                     Circle()
                         .fill(.white)
                         .frame(width: 16, height: 16)
+                        .scaleEffect(dragValue == nil ? 1 : 1.4)
+                        .animation(.easeOut(duration: 0.15), value: dragValue == nil)
                         .offset(x: max(0, min(width - 16, width * progress - 8)))
                 }
                 .frame(maxHeight: .infinity)
@@ -1080,9 +1319,9 @@ private struct PlayerProgressBar: View {
                     Text(Self.format(dragValue))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 8))
+                        .padding(.horizontal, AppSpacing.s)
+                        .padding(.vertical, AppSpacing.xs + 2)
+                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: AppRadius.tag))
                         .offset(x: min(max(width * progress - 28, 0), max(width - 56, 0)), y: -34)
                 }
             }
