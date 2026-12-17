@@ -6,6 +6,7 @@ struct DownloadsView: View {
     @Environment(SessionStore.self) private var session
     @State private var model: DownloadsViewModel?
     @State private var playing: PlaybackQueue?
+    @State private var toast: Toast?
 
     var body: some View {
         Group {
@@ -23,23 +24,12 @@ struct DownloadsView: View {
             model = created
             await created.start()
         }
-        .overlay(alignment: .bottom) {
-            if let notice = model?.notice {
-                Text(notice)
-                    .font(.footnote)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .padding(.horizontal)
-                    .padding(.bottom, 16)
-                    .task(id: notice) {
-                        try? await Task.sleep(for: .seconds(4))
-                        if !Task.isCancelled {
-                            model?.dismissNotice()
-                        }
-                    }
-            }
+        .toast($toast)
+        .onChange(of: model?.notice) { _, notice in
+            // 视图模型只负责产生提示文字，显示统一交给 Toast
+            guard let notice else { return }
+            toast = Toast(message: notice)
+            model?.dismissNotice()
         }
     }
 
@@ -77,7 +67,7 @@ struct DownloadsView: View {
                 .font(.system(size: 17, weight: .medium))
                 .foregroundStyle(.blue)
                 .frame(width: 36, height: 36)
-                .background(Color.blue.opacity(0.15), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                .background(Color.blue.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {

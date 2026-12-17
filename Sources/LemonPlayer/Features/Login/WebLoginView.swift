@@ -87,7 +87,7 @@ struct WebLoginView: View {
                                 self.loadFailed = nil
                                 reloadID = UUID()
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.lemonProminent)
                         }
                         .padding(24)
                         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))

@@ -14,6 +14,7 @@ struct LibrarySplitView: View {
     @State private var matchingSeries: LibrarySeries?
     @State private var showClearCacheConfirm = false
     @State private var playingQueue: PlaybackQueue?
+    @State private var toast: Toast?
 
     enum Selection: Hashable {
         case series(String)
@@ -113,8 +114,17 @@ struct LibrarySplitView: View {
                             scanBanner(model)
                         }
                     }
-                    .overlay(alignment: .bottom) {
-                        hideUndoNotice(model)
+                    .toast($toast)
+                    .onChange(of: model.lastHiddenSeries?.id) { _, _ in
+                        guard let hidden = model.lastHiddenSeries else { return }
+                        toast = Toast(message: "已隐藏「\(hidden.title)」", actionTitle: "撤销") {
+                            model.undoHide()
+                        }
+                    }
+                    .onChange(of: toast) { _, value in
+                        if value == nil {
+                            model.dismissHideNotice()
+                        }
                     }
             }
         } else {
@@ -164,29 +174,6 @@ struct LibrarySplitView: View {
         .padding(.vertical, 6)
         .frame(maxWidth: .infinity)
         .background(.bar)
-    }
-
-    @ViewBuilder
-    private func hideUndoNotice(_ model: LibraryViewModel) -> some View {
-        if let hidden = model.lastHiddenSeries {
-            HStack(spacing: 14) {
-                Text("已隐藏「\(hidden.title)」")
-                    .font(.footnote)
-                    .lineLimit(1)
-                Button("撤销") { model.undoHide() }
-                    .font(.footnote.weight(.semibold))
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: Capsule())
-            .padding(.bottom, 16)
-            .task(id: hidden.id) {
-                try? await Task.sleep(for: .seconds(4))
-                if !Task.isCancelled {
-                    model.dismissHideNotice()
-                }
-            }
-        }
     }
 
     private func seriesList(_ model: LibraryViewModel) -> some View {
@@ -323,7 +310,7 @@ struct LibrarySplitView: View {
         HStack(spacing: 10) {
             poster(for: series)
                 .frame(width: 38, height: 54)
-                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .clipShape(RoundedRectangle(cornerRadius: 8))
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(series.title)

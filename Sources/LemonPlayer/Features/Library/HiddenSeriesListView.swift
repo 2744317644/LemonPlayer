@@ -19,7 +19,7 @@ struct HiddenSeriesListView: View {
                             PosterPlaceholder(title: series.title)
                         }
                         .frame(width: 30, height: 44)
-                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .clipShape(RoundedRectangle(cornerRadius: 8))
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(series.title)

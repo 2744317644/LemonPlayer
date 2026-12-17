@@ -77,7 +77,7 @@ private struct LoginStatusView: View {
                     Button("重试") {
                         Task { await model.start() }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.lemonProminent)
 
                 case .success:
                     ProgressView("登录成功，正在进入…")
@@ -87,10 +87,9 @@ private struct LoginStatusView: View {
                     onShowWebLogin()
                 } label: {
                     Label("网页登录", systemImage: "safari")
-                        .font(.headline)
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.lemonProminent)
                 .controlSize(.large)
 
                 Button {
@@ -119,7 +118,7 @@ private struct LoginStatusView: View {
                 Image(uiImage: image)
                     .resizable()
                     .frame(width: 88, height: 88)
-                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .shadow(color: .black.opacity(0.15), radius: 10, y: 6)
             }
             Text("LemonPlayer")
@@ -157,7 +156,7 @@ private struct LoginStatusView: View {
 
     private var qrCard: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 24, style: .continuous)
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
                 .fill(Color(.systemBackground))
                 .shadow(color: .black.opacity(0.12), radius: 16, y: 8)
 
@@ -176,7 +175,7 @@ private struct LoginStatusView: View {
             }
 
             if isExpired {
-                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                RoundedRectangle(cornerRadius: 22, style: .continuous)
                     .fill(.ultraThinMaterial)
                 VStack(spacing: 8) {
                     Image(systemName: "arrow.clockwise.circle.fill")

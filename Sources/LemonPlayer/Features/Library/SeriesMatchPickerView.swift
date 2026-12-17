@@ -73,7 +73,7 @@ struct SeriesMatchPickerView: View {
                 Color.secondary.opacity(0.2)
             }
             .frame(width: 36, height: 50)
-            .clipShape(RoundedRectangle(cornerRadius: 4))
+            .clipShape(RoundedRectangle(cornerRadius: 8))
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(subject.displayName)

@@ -38,6 +38,8 @@ struct RootView: View {
             }
         }
         }
+        // 整个 App（含登录页）使用同一套强调色
+        .tint(AppColors.accentText)
         .onAppear { AppMetrics.markReady() }
     }
 }
@@ -65,9 +67,8 @@ struct SessionFailureView: View {
                 Task { await session.restore() }
             } label: {
                 Text("重试")
-                    .frame(maxWidth: 220)
             }
-            .buttonStyle(.borderedProminent)
+            .buttonStyle(.lemonProminent)
 
             Button("重新登录") {
                 Task { await session.logout() }
@@ -159,7 +160,6 @@ struct MainTabView: View {
             }
             .tag(AppTab.settings)
         }
-        .tint(.yellow)
         .environment(navigator)
     }
 }

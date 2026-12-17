@@ -38,8 +38,7 @@ struct BrowseView: View {
 private struct BrowseContent: View {
     @Bindable var model: BrowseViewModel
     @Binding var playing: PlaybackQueue?
-    @State private var toast: String?
-    @State private var toastTask: Task<Void, Never>?
+    @State private var toast: Toast?
     /// 列表最上面可见的文件：离开目录时记下，返回时恢复滚动位置
     @State private var scrollAnchor: String?
 
@@ -72,19 +71,7 @@ private struct BrowseContent: View {
             }
         }
         .simultaneousGesture(swipeBackGesture)
-        .overlay(alignment: .bottom) {
-            if let toast {
-                Text(toast)
-                    .font(.footnote)
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .background(.black.opacity(0.75), in: Capsule())
-                    .padding(.bottom, 24)
-                    .transition(.opacity)
-            }
-        }
-        .animation(.easeOut(duration: 0.2), value: toast)
+        .toast($toast)
         .navigationTitle(model.currentFolderName)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -114,15 +101,9 @@ private struct BrowseContent: View {
         }
     }
 
-    /// 底部短暂提示（加入下载、暂不支持的文件类型等）。
+    /// 底部提示（加入下载、暂不支持的文件类型等）。
     private func showToast(_ text: String) {
-        toastTask?.cancel()
-        toast = text
-        toastTask = Task {
-            try? await Task.sleep(for: .seconds(1.6))
-            guard !Task.isCancelled else { return }
-            toast = nil
-        }
+        toast = Toast(message: text)
     }
 
     /// 面包屑：深层目录可以一步跳回任意上级，不必逐级「返回上一级」。
@@ -175,7 +156,7 @@ private struct BrowseContent: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 8)
-        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
         .padding(.horizontal)
         .padding(.vertical, 6)
     }
@@ -217,7 +198,7 @@ private struct BrowseContent: View {
                             } label: {
                                 Label("下载", systemImage: "arrow.down.circle")
                             }
-                            .tint(.yellow)
+                            .tint(AppColors.accentText)
                         }
                     }
                     .contextMenu {

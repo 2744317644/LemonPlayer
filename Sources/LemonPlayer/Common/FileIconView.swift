@@ -11,7 +11,7 @@ struct FileIconView: View {
             .font(.system(size: 17, weight: .medium))
             .foregroundStyle(style.color)
             .frame(width: 36, height: 36)
-            .background(style.color.opacity(0.15), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .background(style.color.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 
     static func style(for kind: FileKind) -> (symbol: String, color: Color) {

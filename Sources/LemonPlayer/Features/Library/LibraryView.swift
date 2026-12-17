@@ -11,6 +11,7 @@ struct LibraryView: View {
     @State private var matchingSeries: LibrarySeries?
     @State private var showClearCacheConfirm = false
     @State private var playingQueue: PlaybackQueue?
+    @State private var toast: Toast?
 
     var body: some View {
         Group {
@@ -124,8 +125,9 @@ struct LibraryView: View {
 
         case .idle, .loaded, .scanning, .failed:
             // 已有海报墙：重新扫描、刷新失败都不替换整页，只在顶部显示进度或错误
+            // 顶部横幅用 safeAreaInset：不遮挡海报墙的内容
             libraryContent(model)
-                .overlay(alignment: .top) {
+                .safeAreaInset(edge: .top) {
                     if model.phase == .scanning || model.scanError != nil {
                         scanBanner(model)
                     }
@@ -193,7 +195,7 @@ struct LibraryView: View {
                     Button("扫描网盘") {
                         Task { await model.scan() }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.lemonProminent)
                 }
                 .padding(.top, 24)
             } else {
@@ -236,33 +238,18 @@ struct LibraryView: View {
         }
         .refreshable { await model.scan() }
         .playerPresentation(queue: $playingQueue)
-        .overlay(alignment: .bottom) {
-            hideUndoNotice(model)
-        }
-    }
-
-    /// 「从媒体库隐藏」后的撤销提示：误触不必去「已隐藏的番剧」里找回来。
-    @ViewBuilder
-    private func hideUndoNotice(_ model: LibraryViewModel) -> some View {
-        if let hidden = model.lastHiddenSeries {
-            HStack(spacing: 14) {
-                Text("已隐藏「\(hidden.title)」")
-                    .font(.footnote)
-                    .lineLimit(1)
-                Button("撤销") {
-                    model.undoHide()
-                }
-                .font(.footnote.weight(.semibold))
+        .toast($toast)
+        // 「从媒体库隐藏」后的撤销提示：误触不必去「已隐藏的番剧」里找回来
+        .onChange(of: model.lastHiddenSeries?.id) { _, _ in
+            guard let hidden = model.lastHiddenSeries else { return }
+            toast = Toast(message: "已隐藏「\(hidden.title)」", actionTitle: "撤销") {
+                model.undoHide()
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 10)
-            .background(.ultraThinMaterial, in: Capsule())
-            .padding(.bottom, 16)
-            .task(id: hidden.id) {
-                try? await Task.sleep(for: .seconds(4))
-                if !Task.isCancelled {
-                    model.dismissHideNotice()
-                }
+        }
+        .onChange(of: toast) { _, value in
+            // 提示消失后清掉记录，再次隐藏同一部番剧时还能弹出提示
+            if value == nil {
+                model.dismissHideNotice()
             }
         }
     }
@@ -333,7 +320,7 @@ struct LibraryView: View {
                     .frame(maxHeight: .infinity, alignment: .bottom)
             }
             .frame(width: 160, height: 90)
-            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 
             // 显示番剧名和集数，而不是原始文件名
             if let target = model.continueWatchingTarget(for: progress) {
@@ -380,7 +367,7 @@ struct LibraryView: View {
                 PosterPlaceholder(title: series.title)
             }
             .aspectRatio(2.0 / 3.0, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
             .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
 
             Text(series.title)

@@ -180,7 +180,7 @@ private struct PlayerContent: View {
                     Button("重试") {
                         Task { await model.retry() }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.lemonProminent)
                 }
                 .foregroundStyle(.white)
                 .padding()
@@ -351,8 +351,7 @@ private struct PlayerContent: View {
                     Label("重新播放", systemImage: "arrow.counterclockwise")
                         .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.yellow)
+                .buttonStyle(.lemonProminent)
                 if episodes.count > 1 {
                     Button {
                         openPanel(.episodes)
@@ -366,7 +365,7 @@ private struct PlayerContent: View {
             .frame(maxWidth: 360)
         }
         .padding(20)
-        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     private var gestureLayer: some View {
@@ -774,7 +773,7 @@ private struct PlayerContent: View {
         }
         .frame(width: 320, alignment: .leading)
         .padding(8)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 18))
+        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
         .environment(\.colorScheme, .dark)
         .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
     }
@@ -1083,7 +1082,7 @@ private struct PlayerProgressBar: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
-                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 6))
+                        .background(.black.opacity(0.7), in: RoundedRectangle(cornerRadius: 8))
                         .offset(x: min(max(width * progress - 28, 0), max(width - 56, 0)), y: -34)
                 }
             }
