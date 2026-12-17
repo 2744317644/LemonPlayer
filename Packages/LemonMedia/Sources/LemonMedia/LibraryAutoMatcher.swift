@@ -13,7 +13,7 @@ public enum LibraryAutoMatcher {
         if let cached = await cache.lookup(for: title) {
             switch cached {
             case .match(let match):
-                return match
+                return await completingSummaryIfNeeded(match, title: title, client: client, cache: cache)
             case .miss:
                 return nil
             }
@@ -54,7 +54,8 @@ public enum LibraryAutoMatcher {
                 title: result.displayTitle,
                 coverURL: result.posterURL?.absoluteString,
                 year: result.year,
-                score: result.voteAverage
+                score: result.voteAverage,
+                summary: result.overview
             )
             await cache.store(match, for: title)
             return match
@@ -62,6 +63,26 @@ public enum LibraryAutoMatcher {
 
         await cache.store(nil, for: title)
         return nil
+    }
+
+    /// 升级前写入的匹配缓存没有简介：补取一次条目详情并更新缓存，详情页才有简介可显示。
+    /// 请求失败时原样返回缓存结果（下次扫描再试）。
+    static func completingSummaryIfNeeded(
+        _ match: LibraryMatch,
+        title: String,
+        client: BangumiSearching,
+        cache: LibraryMatchCache
+    ) async -> LibraryMatch {
+        guard match.summary == nil, let id = match.bangumiID else { return match }
+        guard let subject = try? await client.subject(id: id), subject.summary != nil else { return match }
+        let completed = LibraryMatch(subject: subject, episodeTitles: match.titles)
+        // 手动纠正的条目要保持「已固定」
+        if await cache.hasOverride(for: title) {
+            await cache.storeOverride(completed, for: title)
+        } else {
+            await cache.store(completed, for: title)
+        }
+        return completed
     }
 
     /// 拉取 Bangumi 分集标题（中文优先）。请求失败返回 nil：调用方不要把「没有分集标题」的结果写进缓存。

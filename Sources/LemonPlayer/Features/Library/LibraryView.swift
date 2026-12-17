@@ -12,6 +12,8 @@ struct LibraryView: View {
     @State private var showClearCacheConfirm = false
     @State private var playingQueue: PlaybackQueue?
     @State private var toast: Toast?
+    /// 海报 → 详情页的缩放转场
+    @Namespace private var posterTransition
 
     var body: some View {
         Group {
@@ -31,6 +33,25 @@ struct LibraryView: View {
                     Image(systemName: "arrow.clockwise")
                 }
                 .disabled(model?.phase == .scanning)
+            }
+            // 「全部番剧」的排序方式
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    ForEach(LibraryViewModel.LibrarySort.allCases) { option in
+                        Button {
+                            model?.setSort(option)
+                        } label: {
+                            if option == model?.sort {
+                                Label(option.title, systemImage: "checkmark")
+                            } else {
+                                Text(option.title)
+                            }
+                        }
+                    }
+                } label: {
+                    Image(systemName: "arrow.up.arrow.down")
+                }
+                .accessibilityLabel("排序")
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -182,11 +203,11 @@ struct LibraryView: View {
     private func libraryContent(_ model: LibraryViewModel) -> some View {
         ScrollView {
             if !model.recent.isEmpty {
-                recentSection(model)
+                continueWatchingSection(model)
             }
 
             if model.series.isEmpty {
-                VStack(spacing: 14) {
+                VStack(spacing: AppSpacing.l) {
                     ContentUnavailableView {
                         Label("还没有媒体库", systemImage: "rectangle.stack.badge.play")
                     } description: {
@@ -197,22 +218,27 @@ struct LibraryView: View {
                     }
                     .buttonStyle(.lemonProminent)
                 }
-                .padding(.top, 24)
+                .padding(.top, AppSpacing.xl)
             } else {
                 sectionHeader(
                     title: "全部番剧 · \(model.series.count)",
                     caption: model.lastScanAt.map { "上次扫描 " + $0.formatted(.relative(presentation: .named)) }
                 )
 
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 108), spacing: 12, alignment: .top)], spacing: 16) {
-                    ForEach(model.series) { series in
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 108), spacing: AppSpacing.m, alignment: .top)],
+                    spacing: AppSpacing.xl
+                ) {
+                    ForEach(model.sortedSeries) { series in
                         NavigationLink {
                             SeriesDetailView(series: series)
                                 .environment(model)
+                                .navigationTransition(.zoom(sourceID: series.id, in: posterTransition))
                         } label: {
-                            posterCard(series)
+                            posterCard(series, model: model)
                         }
                         .buttonStyle(PressScaleButtonStyle())
+                        .matchedTransitionSource(id: series.id, in: posterTransition)
                         .contextMenu {
                             Button {
                                 matchingSeries = series
@@ -232,8 +258,9 @@ struct LibraryView: View {
                         }
                     }
                 }
-                .padding(.horizontal)
-                .padding(.bottom, 24)
+                .padding(.horizontal, AppSpacing.l)
+                .padding(.top, AppSpacing.xs)
+                .padding(.bottom, AppSpacing.xl)
             }
         }
         .refreshable { await model.scan() }
@@ -265,28 +292,89 @@ struct LibraryView: View {
                     .foregroundStyle(.secondary)
             }
         }
-        .padding(.horizontal)
-        .padding(.top, 8)
+        .padding(.horizontal, AppSpacing.l)
+        .padding(.top, AppSpacing.s)
     }
 
-    private func recentSection(_ model: LibraryViewModel) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+    // MARK: - 继续观看
+
+    private func continueWatchingSection(_ model: LibraryViewModel) -> some View {
+        VStack(alignment: .leading, spacing: AppSpacing.m) {
             sectionHeader(title: "继续观看", caption: nil)
 
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
+                HStack(spacing: AppSpacing.m) {
                     ForEach(model.recent.filter { $0.fileName != nil }, id: \.fileID) { progress in
                         Button {
                             playingQueue = continueWatchingQueue(for: progress, model: model)
                         } label: {
-                            recentCard(progress, model: model)
+                            continueWatchingCard(progress, model: model)
                         }
                         .buttonStyle(PressScaleButtonStyle())
                     }
                 }
-                .padding(.horizontal)
+                .padding(.horizontal, AppSpacing.l)
             }
         }
+    }
+
+    /// 「继续观看」卡片：番剧海报按 16:9 裁切做背景，底部渐变遮罩上叠标题与集数，进度条贴在卡片底边。
+    private func continueWatchingCard(_ progress: PlaybackProgress, model: LibraryViewModel) -> some View {
+        let target = model.continueWatchingTarget(for: progress)
+        let title = target?.series.title ?? (progress.fileName ?? "未知视频")
+        let coverURL = target?.series.coverURL.flatMap { URL(string: $0) }
+
+        return ZStack(alignment: .bottomLeading) {
+            PosterImage(url: coverURL, contentMode: .fill) {
+                LinearGradient(
+                    colors: [AppColors.accentText.opacity(0.45), AppColors.accentText.opacity(0.2)],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                )
+            }
+            // 没有海报时用强调色渐变兜底，有海报时它被完全盖住
+            LinearGradient(
+                colors: [.clear, .black.opacity(0.78)],
+                startPoint: .center,
+                endPoint: .bottom
+            )
+
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text(title)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Text(continueWatchingSubtitle(progress, target: target))
+                    .font(.caption)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
+            }
+            .padding(AppSpacing.m)
+            .padding(.bottom, AppSpacing.s)
+
+            // 进度条贴在卡片底边
+            ThinProgressBar(fraction: progress.progressFraction)
+                .padding(.bottom, 0)
+        }
+        .frame(width: 224, height: 126)
+        .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+    }
+
+    private func continueWatchingSubtitle(_ progress: PlaybackProgress, target: (series: LibrarySeries, index: Int)?) -> String {
+        var parts: [String] = []
+        if let target {
+            let episode = target.series.episodes[target.index].episode ?? target.index + 1
+            parts.append("第 \(episode) 集")
+        }
+        if progress.duration > 0 {
+            let remaining = max(0, progress.duration - progress.position)
+            if remaining >= 60 {
+                parts.append("还剩 \(Int(remaining / 60)) 分钟")
+            } else {
+                parts.append("即将看完")
+            }
+        }
+        return parts.joined(separator: " · ")
     }
 
     /// 「继续观看」进入这部番的播放队列：这一集播完能接着连播，而不是单文件播放。
@@ -302,55 +390,6 @@ struct LibraryView: View {
         return PlaybackQueue(file: makeFile(from: progress))
     }
 
-    private func recentCard(_ progress: PlaybackProgress, model: LibraryViewModel) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            ZStack {
-                LinearGradient(
-                    colors: [Color.secondary.opacity(0.28), Color.secondary.opacity(0.12)],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-                Image(systemName: "play.circle.fill")
-                    .font(.title)
-                    .foregroundStyle(.secondary)
-                ProgressView(value: progress.progressFraction)
-                    .tint(.yellow)
-                    .padding(.horizontal, 8)
-                    .padding(.bottom, 6)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-            }
-            .frame(width: 160, height: 90)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-
-            // 显示番剧名和集数，而不是原始文件名
-            if let target = model.continueWatchingTarget(for: progress) {
-                Text(target.series.title)
-                    .font(.caption)
-                    .lineLimit(1)
-                let episode = target.series.episodes[target.index].episode ?? target.index + 1
-                Text("第 \(episode) 集")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            } else {
-                Text(progress.fileName ?? "未知文件")
-                    .font(.caption)
-                    .lineLimit(1)
-            }
-
-            Text(remainingText(progress))
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-        }
-        .frame(width: 160)
-    }
-
-    private func remainingText(_ progress: PlaybackProgress) -> String {
-        guard progress.duration > 0 else { return "继续观看" }
-        let remaining = max(0, progress.duration - progress.position)
-        if remaining < 60 { return "即将看完" }
-        return "还剩 \(Int(remaining / 60)) 分钟"
-    }
-
     private func makeFile(from progress: PlaybackProgress) -> GuangyaFile {
         GuangyaFile(
             id: progress.fileID,
@@ -361,14 +400,34 @@ struct LibraryView: View {
         )
     }
 
-    private func posterCard(_ series: LibrarySeries) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+    // MARK: - 海报卡片
+
+    private func posterCard(_ series: LibrarySeries, model: LibraryViewModel) -> some View {
+        let state = model.watchStates[series.id]
+        return VStack(alignment: .leading, spacing: AppSpacing.s) {
             PosterImage(url: series.coverURL.flatMap { URL(string: $0) }, contentMode: .fill) {
                 PosterPlaceholder(title: series.title)
             }
             .aspectRatio(2.0 / 3.0, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
             .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
+            .overlay(alignment: .topTrailing) {
+                // 一集都没看过的番剧：角上一个小圆点
+                if state?.isUnwatched != false {
+                    Circle()
+                        .fill(AppColors.accent)
+                        .frame(width: 8, height: 8)
+                        .padding(AppSpacing.s + AppSpacing.xs)
+                }
+            }
+            .overlay(alignment: .bottom) {
+                // 看过一部分的番剧：海报底部一条细进度
+                if let state, !state.isUnwatched {
+                    ThinProgressBar(fraction: state.progressFraction)
+                        .padding(.horizontal, AppSpacing.xs)
+                        .padding(.bottom, AppSpacing.xs)
+                }
+            }
 
             Text(series.title)
                 .font(.footnote.weight(.medium))
@@ -384,6 +443,8 @@ struct LibraryView: View {
     }
 }
 
+// MARK: - 详情页
+
 struct SeriesDetailView: View {
     let series: LibrarySeries
     @Environment(LibraryViewModel.self) private var model
@@ -394,6 +455,9 @@ struct SeriesDetailView: View {
     /// 每一集的播放进度（fileID → 进度）
     @State private var progressByID: [String: PlaybackProgress] = [:]
     @State private var playerQueue: PlaybackQueue?
+    /// 头部背景用的海报（模糊铺满）
+    @State private var headerImage: UIImage?
+    @State private var isSummaryExpanded = false
 
     /// 以模型里的最新数据为准：纠正匹配/恢复自动匹配后，已推入的详情页才会刷新。
     private var current: LibrarySeries {
@@ -404,70 +468,43 @@ struct SeriesDetailView: View {
         current.episodes
     }
 
+    /// 「下一集」：有看到一半的集就是它，否则是第一集没看过的
+    private var nextUpID: String? {
+        sortedEpisodes.indices.contains(model.resumeIndex(for: current))
+            ? sortedEpisodes[model.resumeIndex(for: current)].id
+            : nil
+    }
+
     var body: some View {
-        List {
-            Section {
-                HStack(alignment: .top, spacing: 14) {
-                    poster
-                        .frame(width: 88, height: 132)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                header
 
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(current.title)
-                            .font(.headline)
-                        if let year = current.year {
-                            Text(String(year))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        if let score = current.score {
-                            Label(String(format: "%.1f", score), systemImage: "star.fill")
-                                .font(.caption)
-                                .foregroundStyle(.yellow)
-                        }
-                        Text("\(current.episodes.count) 集")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
+                summaryBlock
+
+                Button {
+                    play(from: model.resumeIndex(for: current))
+                } label: {
+                    Label(primaryTitle, systemImage: "play.fill")
+                        .frame(maxWidth: .infinity)
                 }
-                .padding(.vertical, 4)
-            }
+                .buttonStyle(.lemonProminent)
+                .padding(.horizontal, AppSpacing.l)
+                .padding(.top, AppSpacing.l)
 
-            Section("剧集") {
-                // 下一集要看的：第一个没有任何观看记录的剧集，用它标记「接着看」的位置
-                let nextUp = sortedEpisodes.first { progressByID[$0.id] == nil }?.id
-                ForEach(Array(sortedEpisodes.enumerated()), id: \.element.id) { offset, episode in
-                    Button {
-                        play(from: offset)
-                    } label: {
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(episode.displayName)
-                                    .lineLimit(1)
-                                if let progress = progressByID[episode.id], progress.progressFraction > 0 {
-                                    ProgressView(value: progress.progressFraction)
-                                        .tint(.yellow)
-                                        .frame(height: 3)
-                                }
-                            }
-                            Spacer()
-                            if let progress = progressByID[episode.id] {
-                                Text(progress.progressFraction >= 0.95 ? "已看" : "看到 \(Int(progress.progressFraction * 100))%")
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            } else if episode.id == nextUp {
-                                Text("下一集")
-                                    .font(.caption2)
-                                    .foregroundStyle(AppColors.accentText)
-                            }
-                            Image(systemName: episode.id == nextUp ? "play.circle.fill" : "play.circle")
-                                .foregroundStyle(episode.id == nextUp ? AppColors.accentText : Color.secondary)
-                        }
+                Text("剧集")
+                    .font(.title3.bold())
+                    .padding(.horizontal, AppSpacing.l)
+                    .padding(.top, AppSpacing.xl)
+                    .padding(.bottom, AppSpacing.xs)
+
+                VStack(spacing: 0) {
+                    ForEach(Array(sortedEpisodes.enumerated()), id: \.element.id) { offset, episode in
+                        episodeRow(episode, offset: offset)
                     }
-                    .accessibilityHint(progressByID[episode.id] == nil ? "尚未观看" : "有观看记录")
                 }
             }
+            .padding(.bottom, AppSpacing.xl)
         }
         .navigationTitle(current.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -509,12 +546,193 @@ struct SeriesDetailView: View {
         .task(id: current) {
             hasOverride = await model.hasOverride(for: current)
             progressByID = await model.episodeProgress(for: current)
+            headerImage = await loadHeaderImage()
         }
         // 从播放器返回时刷新观看进度
         .onAppear {
             Task { progressByID = await model.episodeProgress(for: current) }
         }
         .playerPresentation(queue: $playerQueue)
+    }
+
+    private func loadHeaderImage() async -> UIImage? {
+        guard let raw = current.coverURL, let url = URL(string: raw) else { return nil }
+        return await PosterImageLoader.shared.image(for: url)
+    }
+
+    // MARK: 头部
+
+    /// 大图头：海报的模糊图铺满，向下渐变到页面底色；左侧大海报，右侧标题与信息标签。
+    private var header: some View {
+        ZStack(alignment: .bottom) {
+            GeometryReader { proxy in
+                Group {
+                    if let headerImage {
+                        Image(uiImage: headerImage)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                            .clipped()
+                            .blur(radius: 28)
+                            .overlay(Color.black.opacity(0.25))
+                    } else {
+                        LinearGradient(
+                            colors: [AppColors.accentText.opacity(0.4), AppColors.accentText.opacity(0.1)],
+                            startPoint: .top,
+                            endPoint: .bottom
+                        )
+                    }
+                }
+            }
+            .frame(height: 320)
+            .overlay(alignment: .bottom) {
+                LinearGradient(
+                    colors: [.clear, Color(.systemBackground)],
+                    startPoint: .center,
+                    endPoint: .bottom
+                )
+                .frame(height: 180)
+            }
+
+            HStack(alignment: .bottom, spacing: AppSpacing.l) {
+                PosterImage(url: current.coverURL.flatMap { URL(string: $0) }, contentMode: .fill) {
+                    PosterPlaceholder(title: current.title)
+                }
+                .frame(width: 120, height: 180)
+                .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+                .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
+
+                VStack(alignment: .leading, spacing: AppSpacing.s) {
+                    Text(current.title)
+                        .font(.title2.bold())
+                        .lineLimit(2)
+                    HStack(spacing: AppSpacing.s) {
+                        if let year = current.year {
+                            chip(String(year))
+                        }
+                        chip("\(current.episodes.count) 集")
+                        if let score = current.score {
+                            chip(String(format: "%.1f", score), systemImage: "star.fill")
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, AppSpacing.l)
+            .padding(.bottom, AppSpacing.l)
+        }
+        .frame(height: 320)
+    }
+
+    private func chip(_ text: String, systemImage: String? = nil) -> some View {
+        HStack(spacing: AppSpacing.xs) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .font(.caption2)
+            }
+            Text(text)
+                .font(.caption)
+        }
+        .padding(.horizontal, AppSpacing.s)
+        .padding(.vertical, AppSpacing.xs)
+        .background(Color.secondary.opacity(0.15), in: Capsule())
+    }
+
+    @ViewBuilder
+    private var summaryBlock: some View {
+        if let summary = current.summary, !summary.isEmpty {
+            VStack(alignment: .leading, spacing: AppSpacing.s) {
+                Text(summary)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(isSummaryExpanded ? nil : 3)
+                Button(isSummaryExpanded ? "收起" : "展开简介") {
+                    withAnimation { isSummaryExpanded.toggle() }
+                }
+                .font(.caption)
+            }
+            .padding(.horizontal, AppSpacing.l)
+            .padding(.top, AppSpacing.l)
+        }
+    }
+
+    private var primaryTitle: String {
+        let index = model.resumeIndex(for: current)
+        guard sortedEpisodes.indices.contains(index) else { return "开始播放" }
+        let number = sortedEpisodes[index].episode ?? index + 1
+        if let record = progressByID[sortedEpisodes[index].id], record.progressFraction > 0, !record.isFinished {
+            return "继续观看 第 \(number) 集"
+        }
+        if progressByID.isEmpty {
+            return "开始播放"
+        }
+        return "播放 第 \(number) 集"
+    }
+
+    // MARK: 剧集
+
+    /// 剧集行：左侧固定宽度的集号，后面是标题；右侧是「已看」的勾或观看进度；「下一集」用强调色竖条标出。
+    private func episodeRow(_ episode: SeriesEpisode, offset: Int) -> some View {
+        let progress = progressByID[episode.id]
+        let isNextUp = episode.id == nextUpID
+        let number = episode.episode ?? offset + 1
+        return Button {
+            play(from: offset)
+        } label: {
+            HStack(spacing: AppSpacing.m) {
+                Text(String(format: "%02d", number))
+                    .font(.subheadline.monospacedDigit().weight(.semibold))
+                    .foregroundStyle(isNextUp ? AppColors.accentText : Color.secondary)
+                    .frame(width: 28, alignment: .leading)
+
+                VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                    Text(episode.shortDisplayName)
+                        .font(.subheadline)
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if let progress, progress.progressFraction > 0, !progress.isFinished {
+                        ThinProgressBar(
+                            fraction: progress.progressFraction,
+                            track: Color.secondary.opacity(0.2)
+                        )
+                        .frame(maxWidth: 160)
+                    }
+                }
+
+                Spacer()
+
+                if let progress {
+                    if progress.isFinished {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundStyle(AppColors.accentText)
+                    } else {
+                        Text("看到 \(Int(progress.progressFraction * 100))%")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                } else if isNextUp {
+                    Text("下一集")
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(AppColors.accentText)
+                }
+            }
+            .padding(.horizontal, AppSpacing.l)
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .overlay(alignment: .leading) {
+            if isNextUp {
+                RoundedRectangle(cornerRadius: 2)
+                    .fill(AppColors.accentText)
+                    .frame(width: 3)
+                    .padding(.vertical, AppSpacing.s)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            Divider()
+                .padding(.leading, AppSpacing.l + 28 + AppSpacing.m)
+        }
     }
 
     private func play(from offset: Int) {
@@ -530,17 +748,6 @@ struct SeriesDetailView: View {
             },
             startIndex: offset
         )
-    }
-
-    @ViewBuilder
-    private var poster: some View {
-        if let raw = current.coverURL, let url = URL(string: raw) {
-            PosterImage(url: url, contentMode: .fill) {
-                PosterPlaceholder(title: current.title)
-            }
-        } else {
-            PosterPlaceholder(title: current.title)
-        }
     }
 }
 

@@ -197,11 +197,11 @@ struct LibrarySplitView: View {
                         Task { await model.scan() }
                     }
                 } else {
-                    ForEach(model.series) { series in
+                    ForEach(model.sortedSeries) { series in
                         Button {
                             selection = .series(series.id)
                         } label: {
-                            seriesRow(series)
+                            seriesRow(series, model: model)
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
@@ -306,21 +306,25 @@ struct LibrarySplitView: View {
         .padding(.vertical, 2)
     }
 
-    private func seriesRow(_ series: LibrarySeries) -> some View {
-        HStack(spacing: 10) {
+    /// 侧栏的番剧行：稍大的海报缩略图，并显示整部番的观看进度。
+    private func seriesRow(_ series: LibrarySeries, model: LibraryViewModel) -> some View {
+        HStack(spacing: AppSpacing.m) {
             poster(for: series)
-                .frame(width: 38, height: 54)
-                .clipShape(RoundedRectangle(cornerRadius: 8))
+                .frame(width: 44, height: 64)
+                .clipShape(RoundedRectangle(cornerRadius: AppRadius.tag))
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text(series.title)
                     .lineLimit(1)
                 Text("\(series.episodes.count) 集" + (series.year.map { " · \($0)" } ?? ""))
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                if let state = model.watchStates[series.id], !state.isUnwatched {
+                    ThinProgressBar(fraction: state.progressFraction, track: Color.secondary.opacity(0.2))
+                }
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, AppSpacing.xs)
     }
 
     @ViewBuilder

@@ -26,6 +26,26 @@ enum AppRadius {
     static let panel: CGFloat = 22
 }
 
+/// 细进度条（海报角标、剧集行、继续观看卡片共用）。
+struct ThinProgressBar: View {
+    let fraction: Double
+    var color: Color = AppColors.accent
+    var track: Color = Color.white.opacity(0.3)
+
+    var body: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                Capsule()
+                    .fill(track)
+                Capsule()
+                    .fill(color)
+                    .frame(width: max(proxy.size.width * min(max(fraction, 0), 1), fraction > 0 ? 3 : 0))
+            }
+        }
+        .frame(height: 3)
+    }
+}
+
 /// 主操作按钮：柠檬黄底 + 黑色文字（黄底上放白字对比度不够）。
 struct LemonProminentButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled

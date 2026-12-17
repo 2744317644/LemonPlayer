@@ -205,4 +205,24 @@ final class LibraryScraperTests: XCTestCase {
         XCTAssertEqual(LibraryScraper.titleKey("[DBD-Raws][孤独摇滚！][01][1080P].mkv"), "孤独摇滚")
         XCTAssertEqual(LibraryScraper.titleKey("[Nekomoe kissaten] Sousou no Frieren - 02 [1080p][CHS].mkv"), "sousounofrieren")
     }
+
+    /// 详情页显示简介：Bangumi 条目的简介要一路带到媒体库条目里；旧缓存没有该字段也能解码。
+    func testSummaryIsCarriedIntoSeries() async throws {
+        let subject = try JSONDecoder().decode(
+            BangumiSubject.self,
+            from: Data(#"{"id": 7, "name": "S", "name_cn": "番", "summary": "这是简介"}"#.utf8)
+        )
+        let match = LibraryMatch(subject: subject, episodeTitles: [:])
+        XCTAssertEqual(match.summary, "这是简介")
+
+        let series = await LibraryScraper.build(files: [file("1", "S - 01.mkv")]) { _ in match }
+        XCTAssertEqual(series[0].summary, "这是简介")
+
+        let legacy = try JSONDecoder().decode(
+            LibrarySeries.self,
+            from: Data(#"{"id":"x","title":"t","episodes":[]}"#.utf8)
+        )
+        XCTAssertNil(legacy.summary)
+    }
 }
+

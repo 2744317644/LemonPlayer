@@ -8,6 +8,12 @@ final class LibraryAutoMatcherTests: XCTestCase {
         var episodes: [Int: [BangumiEpisode]] = [:]
         var failEpisodes = false
         var searchError: Error?
+        var detail: BangumiSubject?
+
+        func subject(id: Int) async throws -> BangumiSubject {
+            if let detail { return detail }
+            throw BangumiError.requestFailed(statusCode: 500)
+        }
 
         func searchSubjects(keyword: String, limit: Int, type: Int) async throws -> [BangumiSubject] {
             if let searchError { throw searchError }
@@ -64,6 +70,25 @@ final class LibraryAutoMatcherTests: XCTestCase {
         XCTAssertEqual(match?.titles, [:])
         let stored = await cache.lookup(for: "孤独摇滚")
         XCTAssertNil(stored)
+    }
+
+    /// 升级前缓存的匹配结果没有简介：下次扫描时补取一次并写回缓存。
+    func testCachedMatchWithoutSummaryIsCompleted() async throws {
+        let bangumi = StubBangumi()
+        bangumi.detail = try JSONDecoder().decode(
+            BangumiSubject.self,
+            from: Data(#"{"id": 1, "name": "S", "name_cn": "番剧", "summary": "简介"}"#.utf8)
+        )
+        let cache = makeCache()
+        let old = LibraryMatch(bangumiID: 1, title: "番剧", coverURL: nil, year: nil, score: nil, episodeTitles: [1: "一"])
+        await cache.store(old, for: "番剧")
+
+        let completed = await LibraryAutoMatcher.match(title: "番剧", client: bangumi, cache: cache)
+        XCTAssertEqual(completed?.summary, "简介")
+        XCTAssertEqual(completed?.titles[1], "一")
+        // 缓存已更新
+        let again = await LibraryAutoMatcher.match(title: "番剧", client: bangumi, cache: cache)
+        XCTAssertEqual(again?.summary, "简介")
     }
 
     func testRateLimitIsNotCachedAsMiss() async {

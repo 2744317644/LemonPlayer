@@ -71,6 +71,8 @@ public struct LibrarySeries: Codable, Hashable, Sendable, Identifiable {
     public let sourceTitle: String?
     /// 番剧所在目录（扫描时由 `SeriesFolderResolver` 解析）；旧缓存可能没有。
     public let seriesFolderID: String?
+    /// 简介（Bangumi 条目简介）；旧缓存与 TMDB 兜底的结果没有，解码为 nil。
+    public let summary: String?
 
     public init(
         id: String,
@@ -81,7 +83,8 @@ public struct LibrarySeries: Codable, Hashable, Sendable, Identifiable {
         score: Double? = nil,
         episodes: [SeriesEpisode],
         sourceTitle: String? = nil,
-        seriesFolderID: String? = nil
+        seriesFolderID: String? = nil,
+        summary: String? = nil
     ) {
         self.id = id
         self.title = title
@@ -92,6 +95,7 @@ public struct LibrarySeries: Codable, Hashable, Sendable, Identifiable {
         self.episodes = episodes
         self.sourceTitle = sourceTitle
         self.seriesFolderID = seriesFolderID
+        self.summary = summary
     }
 
     /// 在网盘中打开的目录：优先番剧目录，旧缓存回退到第一集所在目录。
@@ -109,6 +113,8 @@ public struct LibraryMatch: Sendable, Equatable, Codable {
     public let score: Double?
     /// Bangumi 每集标题（集数 → 中文标题）。
     public let episodeTitles: [Int: String]?
+    /// 简介；旧缓存没有该字段，解码为 nil。
+    public let summary: String?
 
     public init(
         bangumiID: Int?,
@@ -116,7 +122,8 @@ public struct LibraryMatch: Sendable, Equatable, Codable {
         coverURL: String?,
         year: Int?,
         score: Double?,
-        episodeTitles: [Int: String]? = nil
+        episodeTitles: [Int: String]? = nil,
+        summary: String? = nil
     ) {
         self.bangumiID = bangumiID
         self.title = title
@@ -124,6 +131,7 @@ public struct LibraryMatch: Sendable, Equatable, Codable {
         self.year = year
         self.score = score
         self.episodeTitles = episodeTitles
+        self.summary = summary
     }
 
     public var titles: [Int: String] { episodeTitles ?? [:] }
@@ -136,7 +144,8 @@ public struct LibraryMatch: Sendable, Equatable, Codable {
             coverURL: subject.coverURL?.absoluteString,
             year: Int(String(subject.date?.prefix(4) ?? "")),
             score: subject.rating?.score,
-            episodeTitles: episodeTitles
+            episodeTitles: episodeTitles,
+            summary: subject.summary
         )
     }
 }
@@ -301,7 +310,8 @@ public enum LibraryScraper {
                     score: matched?.score,
                     episodes: episodes,
                     sourceTitle: group.title,
-                    seriesFolderID: folderID
+                    seriesFolderID: folderID,
+                    summary: matched?.summary
                 )
             )
         }
@@ -329,7 +339,8 @@ public enum LibraryScraper {
             score: match?.score,
             episodes: episodes,
             sourceTitle: series.sourceTitle,
-            seriesFolderID: series.seriesFolderID
+            seriesFolderID: series.seriesFolderID,
+            summary: match?.summary ?? series.summary
         )
     }
 }

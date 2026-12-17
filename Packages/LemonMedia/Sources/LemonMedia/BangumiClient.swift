@@ -120,6 +120,7 @@ public actor BangumiClient {
 public protocol BangumiSearching: Sendable {
     func searchSubjects(keyword: String, limit: Int, type: Int) async throws -> [BangumiSubject]
     func episodes(subjectID: Int, type: Int, limit: Int) async throws -> [BangumiEpisode]
+    func subject(id: Int) async throws -> BangumiSubject
 }
 
 extension BangumiClient: BangumiSearching {}

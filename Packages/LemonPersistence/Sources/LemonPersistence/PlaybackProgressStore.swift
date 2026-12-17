@@ -93,6 +93,11 @@ public actor PlaybackProgressStore {
         defaults.removeObject(forKey: storageKey)
     }
 
+    /// 全部进度记录（媒体库据此汇总每部番剧的观看状态）。
+    public func allRecords() -> [PlaybackProgress] {
+        Array(loadMap().values)
+    }
+
     /// 最近播放且没看完的记录。
     public func recent(limit: Int = 20) -> [PlaybackProgress] {
         loadMap().values

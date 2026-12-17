@@ -35,6 +35,44 @@ final class LibraryViewModel {
     private(set) var canApplyPartialScan = false
     /// 因个别目录失败而没有应用的那次扫描结果
     @ObservationIgnored private var pendingPartialScan: GuangyaFileService.MediaScanResult?
+
+    /// 一部番剧的观看状态汇总（海报角标、排序、详情页主按钮用）。
+    struct WatchState: Equatable {
+        var total: Int
+        /// 看完的集数
+        var finished = 0
+        /// 看了一部分的集数，按进度加权
+        var partial = 0.0
+        var lastWatchedAt: Date?
+
+        /// 一集都没看过
+        var isUnwatched: Bool { finished == 0 && partial == 0 }
+
+        var progressFraction: Double {
+            guard total > 0 else { return 0 }
+            return min(max((Double(finished) + partial) / Double(total), 0), 1)
+        }
+    }
+
+    enum LibrarySort: String, CaseIterable, Identifiable {
+        case title
+        case recentlyWatched
+        case unwatchedFirst
+
+        var id: String { rawValue }
+
+        var title: String {
+            switch self {
+            case .title: return "按标题"
+            case .recentlyWatched: return "最近观看"
+            case .unwatchedFirst: return "未观看优先"
+            }
+        }
+    }
+
+    private(set) var sort: LibrarySort = .title
+    /// 每部番剧的观看状态（key 为番剧 id）
+    private(set) var watchStates: [String: WatchState] = [:]
     /// 匹配进度（已完成分组 / 总分组），驱动确定性进度条。
     private(set) var scanProgress: ScanProgress?
 
@@ -76,6 +114,81 @@ final class LibraryViewModel {
 
     func loadRecent() async {
         recent = await progressStore.recent(limit: 12)
+        let records = await progressStore.allRecords()
+        recordsByFile = Dictionary(records.map { ($0.fileID, $0) }, uniquingKeysWith: { first, _ in first })
+        watchStates = Self.summarize(series: allSeries, records: records)
+    }
+
+    /// 全部进度记录（fileID → 进度），供逐集查询使用
+    @ObservationIgnored private var recordsByFile: [String: PlaybackProgress] = [:]
+
+    func setSort(_ value: LibrarySort) {
+        sort = value
+    }
+
+    /// 当前排序下的番剧列表。
+    var sortedSeries: [LibrarySeries] {
+        switch sort {
+        case .title:
+            return series
+        case .recentlyWatched:
+            return series.sorted {
+                watchAt($0.id) > watchAt($1.id)
+            }
+        case .unwatchedFirst:
+            return series.sorted {
+                let lhsUnwatched = watchStates[$0.id]?.isUnwatched ?? true
+                let rhsUnwatched = watchStates[$1.id]?.isUnwatched ?? true
+                if lhsUnwatched != rhsUnwatched { return lhsUnwatched }
+                return $0.title.localizedStandardCompare($1.title) == .orderedAscending
+            }
+        }
+    }
+
+    private func watchAt(_ id: String) -> Date {
+        watchStates[id]?.lastWatchedAt ?? .distantPast
+    }
+
+    nonisolated private static func summarize(
+        series: [LibrarySeries],
+        records: [PlaybackProgress]
+    ) -> [String: WatchState] {
+        let byFile = Dictionary(records.map { ($0.fileID, $0) }, uniquingKeysWith: { first, _ in first })
+        var result: [String: WatchState] = [:]
+        for item in series {
+            var state = WatchState(total: item.episodes.count)
+            for episode in item.episodes {
+                guard let record = byFile[episode.id] else { continue }
+                if record.isFinished {
+                    state.finished += 1
+                } else {
+                    state.partial += record.progressFraction
+                }
+                state.lastWatchedAt = max(state.lastWatchedAt ?? .distantPast, record.updatedAt)
+            }
+            result[item.id] = state
+        }
+        return result
+    }
+
+    /// 第一集没有任何观看记录的剧集；全部看过时为 nil。
+    func nextUpIndex(for series: LibrarySeries) -> Int? {
+        series.episodes.firstIndex { progress(for: $0) == nil }
+    }
+
+    /// 详情页主按钮要播放的位置：有看到一半的集就从那一集继续，否则是下一集（或第一集）。
+    func resumeIndex(for series: LibrarySeries) -> Int {
+        if let partial = series.episodes.firstIndex(where: { id in
+            guard let record = progress(for: id) else { return false }
+            return !record.isFinished
+        }) {
+            return partial
+        }
+        return nextUpIndex(for: series) ?? 0
+    }
+
+    private func progress(for episode: SeriesEpisode) -> PlaybackProgress? {
+        recordsByFile[episode.id]
     }
 
     /// 某部番剧每一集的播放进度（fileID → 进度），剧集列表据此显示「已看 / 看到一半」。
@@ -86,6 +199,7 @@ final class LibraryViewModel {
                 result[episode.id] = progress
             }
         }
+        recordsByFile.merge(result) { _, new in new }
         return result
     }
 
