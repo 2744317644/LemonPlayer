@@ -4,12 +4,13 @@ import AVFAudio
 import LemonCore
 import LemonDownloads
 import LemonGuangya
+import LemonMedia
 import LemonNetwork
 import LemonPersistence
 import LemonPlayback
 import LemonSubtitle
 
-/// 播放页状态：取直链 → 加载内核 → 恢复进度 → 字幕（overlay/libass）→ 进度轮询/上报 → 控制。
+/// 播放页状态：取直链 → 加载内核 → 恢复进度 + 字幕（overlay/libass）→ 进度轮询/上报 → 控制。
 @MainActor
 @Observable
 final class PlayerViewModel {
@@ -20,7 +21,10 @@ final class PlayerViewModel {
     }
 
     let file: GuangyaFile
-    let engine: PlaybackEngine
+
+    /// 当前内核。MP4 先用 AVPlayer；它加载失败且 VLCKit 可用时自动换成 VLCKit（见 `fallbackToVLCKit`），
+    /// 视图层按引擎身份重建渲染视图（`PlayerContent` 里的 `.id`）。
+    private(set) var engine: PlaybackEngine
 
     private(set) var phase: Phase = .loading
     private(set) var isPlaying = false
@@ -31,17 +35,29 @@ final class PlayerViewModel {
     private(set) var secondarySubtitleName: String?
     private(set) var subtitleNotice: String?
     private(set) var resumeNotice: String?
+    /// 播放器自身的提示（如「已切换到备用播放内核」）。
+    private(set) var playbackNotice: String?
     private(set) var subtitleOffsetValue: TimeInterval = 0
     var subtitleStyle: SubtitleStyle = .default
-    var rate: Float = 1
+    /// 倍速在剧集之间记住（`PlaybackRateStore`）。
+    private(set) var rate: Float = PlaybackRates.default
 
     /// SRT/VTT 自绘字幕开关（ASS 走内核 libass，不经过这里）
     private(set) var isOverlaySubtitleActive = false
     private(set) var activeSubtitleLines: [String] = []
-    /// 播放结束（用于剧集自动连播）
+    /// 自然播放结束（用于剧集自动连播与结束卡片）
     private(set) var didFinish = false
-    /// 引擎缓冲中（UI 显示转圈）。
+    /// 引擎缓冲中（UI 显示转圈）
     private(set) var isBuffering = false
+    /// 用户选过的内嵌音轨 / 内嵌字幕轨：切换内核、断线恢复后要重新应用
+    private(set) var selectedAudioTrackID: Int32?
+    private(set) var selectedEmbeddedSubtitleID: Int32?
+    /// 已经用过 VLCKit 兜底（只兜底一次，避免两个内核之间来回切换）
+    private(set) var usedFallbackEngine = false
+
+    /// 锁屏 / 耳机的「下一集 / 上一集」由视图决定（播放器本身不知道播放队列）。
+    @ObservationIgnored var onNextEpisode: (() -> Void)?
+    @ObservationIgnored var onPreviousEpisode: (() -> Void)?
 
     @ObservationIgnored private let session: SessionStore
     @ObservationIgnored private let service: GuangyaFileService
@@ -49,8 +65,10 @@ final class PlayerViewModel {
     @ObservationIgnored private let progressStore = PlaybackProgressStore()
     @ObservationIgnored private let subtitlePreferenceStore = SubtitlePreferenceStore()
     @ObservationIgnored private let subtitleStyleStore = SubtitleStyleStore()
+    @ObservationIgnored private let rateStore = PlaybackRateStore()
     @ObservationIgnored private var progressTask: Task<Void, Never>?
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
+    @ObservationIgnored private var kernelRefreshTask: Task<Void, Never>?
     /// seek 后 1.2s 内不用引擎时间覆盖 UI（避免进度条被弹回原位置）
     @ObservationIgnored private var seekGuardUntil: Date?
     @ObservationIgnored private var subtitleFiles: [GuangyaFile] = []
@@ -58,6 +76,7 @@ final class PlayerViewModel {
     @ObservationIgnored private var secondaryCues: [SubtitleCue] = []
     @ObservationIgnored private var kernelSubtitleFile: GuangyaFile?
     @ObservationIgnored private var kernelSubtitleText: String?
+    @ObservationIgnored private var kernelSubtitleTempURL: URL?
     @ObservationIgnored private var lastRecoveryAt: Date?
     @ObservationIgnored private var mergedOffset: TimeInterval = 0
     @ObservationIgnored private var recoveryAttempts = 0
@@ -65,8 +84,33 @@ final class PlayerViewModel {
     @ObservationIgnored private var tickCount = 0
     /// 上一次引擎时间，用于判断缓冲是否只是状态噪声（画面其实在走）。
     @ObservationIgnored private var lastObservedEngineTime: TimeInterval = 0
+    /// 每次开始/恢复播放递增；旧一代的异步流程在 `stop()` 之后醒来时据此放弃，
+    /// 不会在退出播放页后又启动进度循环、改写锁屏信息。
+    @ObservationIgnored private var sessionID = 0
+    /// 字幕挂载的请求代号：快速连续切换时，只有最后一次请求的结果会生效。
+    @ObservationIgnored private var attachGeneration = 0
+    /// 用户在这个文件上主动关闭过字幕（写入偏好，下次不再自动匹配）。
+    @ObservationIgnored private var userDisabledSubtitle = false
+    /// 恢复播放后还有音轨/字幕轨选择没来得及重新应用（内核的轨道列表是异步出来的）。
+    @ObservationIgnored private var trackSelectionsPending = false
+    @ObservationIgnored private var audioSelectionRestored = false
+    @ObservationIgnored private var subtitleSelectionRestored = false
+    @ObservationIgnored private var currentSource: PlaybackSource?
+    @ObservationIgnored private var isPlayingDownload = false
+    @ObservationIgnored private var resumeAfterInterruption = false
+    @ObservationIgnored private var lastNowPlaying = NowPlayingSnapshot()
+    // Swift 6 的 deinit 是 nonisolated，移除观察者要在这里访问 token，需要显式标注
+    nonisolated(unsafe) private var interruptionObserver: NSObjectProtocol?
     /// UI 测试/截图用：直接播放给定来源，跳过网盘取链与字幕网络请求。
     @ObservationIgnored private let demoSource: PlaybackSource?
+
+    private struct NowPlayingSnapshot: Equatable {
+        var title: String = ""
+        var duration: TimeInterval = -1
+        var position: TimeInterval = -1
+        var rate: Float = -1
+        var isPlaying = false
+    }
 
     init(file: GuangyaFile, session: SessionStore, demoSource: PlaybackSource? = nil) {
         self.file = file
@@ -76,62 +120,183 @@ final class PlayerViewModel {
         self.demoSource = demoSource
     }
 
+    deinit {
+        if let interruptionObserver {
+            NotificationCenter.default.removeObserver(interruptionObserver)
+        }
+    }
+
     // MARK: - 生命周期
 
     func start() async {
+        sessionID += 1
+        let generation = sessionID
         phase = .loading
+        didFinish = false
+        isPlaying = false
+        currentTime = 0
+        duration = 0
+
         subtitleStyle = await subtitleStyleStore.load()
+        rate = await rateStore.load()
+        guard generation == sessionID, !Task.isCancelled else { return }
         configureAudioSession()
         configureRemoteCommands()
+        observeInterruptions()
 
         if let demoSource {
             do {
-                try await engine.load(demoSource)
-                rate = engine.rate
-                phase = .ready
-                isPlaying = true
-                startProgressLoop()
+                try await loadAndPlay(demoSource, generation: generation)
+            } catch is CancellationError {
+                return
             } catch {
+                guard generation == sessionID else { return }
                 phase = .failed(message(for: error))
             }
             return
         }
 
         do {
-            let source: PlaybackSource
-            if let localURL = await DownloadManager.shared.localURL(for: file.id) {
-                // 已下载：直接播本地文件（离线可用）
-                source = PlaybackSource(url: localURL, headers: [:], title: file.name)
-            } else {
-                let link = try await session.authorized { token in
-                    try await service.playbackURL(fileID: file.id, accessToken: token)
-                }
-                source = PlaybackSource(url: link.url, headers: link.headers, title: file.name)
-            }
-            try await engine.load(source)
-            rate = engine.rate
-            phase = .ready
-            isPlaying = true
-            startProgressLoop()
-            await applyResumePosition()
-            await autoAttachSubtitle()
+            let source = try await makeSource()
+            try await loadAndPlay(source, generation: generation)
+        } catch is CancellationError {
+            return
         } catch {
+            guard generation == sessionID else { return }
             phase = .failed(message(for: error))
         }
     }
 
-    func stop() {
+    /// - Parameter deactivatingAudioSession: 切换剧集时传 false：停用音频会话会通知其他 App 恢复播放，
+    ///   两集之间会听到别的 App 的声音闪一下。
+    func stop(deactivatingAudioSession: Bool = true) {
+        sessionID += 1
         progressTask?.cancel()
         progressTask = nil
-        saveProgress()
+        kernelRefreshTask?.cancel()
+        attachGeneration += 1
+        saveProgress(force: true)
         engine.stop()
         NowPlayingController.shared.clear()
-        try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        lastNowPlaying = NowPlayingSnapshot()
+        if let kernelSubtitleTempURL {
+            try? FileManager.default.removeItem(at: kernelSubtitleTempURL)
+            self.kernelSubtitleTempURL = nil
+        }
+        if isPlayingDownload {
+            isPlayingDownload = false
+            Task { await DownloadManager.shared.playbackFinished(fileID: file.id) }
+        }
+        if deactivatingAudioSession {
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+        }
     }
 
     func retry() async {
         recoveryAttempts = 0
         await start()
+    }
+
+    // MARK: - 加载
+
+    /// 优先播已下载的文件（离线可用），否则取直链。
+    private func makeSource() async throws -> PlaybackSource {
+        if let localURL = await DownloadManager.shared.localURL(for: file.id) {
+            isPlayingDownload = true
+            // 容量清理不会删除正在播放的文件，并记录「最近播放」
+            await DownloadManager.shared.playbackStarted(fileID: file.id)
+            return PlaybackSource(url: localURL, headers: [:], title: file.name)
+        }
+        let link = try await session.authorized { token in
+            try await service.playbackURL(fileID: file.id, accessToken: token)
+        }
+        return PlaybackSource(url: link.url, headers: link.headers, title: file.name)
+    }
+
+    private func loadAndPlay(_ source: PlaybackSource, generation: Int) async throws {
+        currentSource = source
+        try checkActive(generation)
+        try await engine.load(source)
+        try checkActive(generation)
+        await settleEngine(generation)
+        try checkActive(generation)
+
+        if case .failed(let reason) = engine.state {
+            // AVPlayer 打不开（编码不支持、直链过期等）：换 VLCKit 再试一次，而不是反复重试同一个内核
+            if await fallbackToVLCKit(generation: generation) {
+                return
+            }
+            throw PlaybackError.engine(reason)
+        }
+        beginPlayback(generation: generation)
+    }
+
+    /// 刚 load 完内核还在打开媒体：最多等 6 秒，直到它报告「可播放」或「失败」。
+    /// 这样 AVPlayer 加载失败能在显示播放界面之前就被发现并切换内核。
+    private func settleEngine(_ generation: Int) async {
+        var waited = 0.0
+        while engine.state == .preparing || engine.state == .idle, waited < 6 {
+            try? await Task.sleep(for: .milliseconds(200))
+            waited += 0.2
+            guard generation == sessionID else { return }
+        }
+    }
+
+    private func beginPlayback(generation: Int) {
+        engine.rate = rate
+        phase = .ready
+        isPlaying = true
+        startProgressLoop(generation: generation)
+        // 续播与字幕挂载并行：字幕挂载要等网络，不该让开头的字幕等它完成才出现
+        Task { [weak self] in
+            guard let self else { return }
+            async let subtitles: Void = self.autoAttachSubtitle()
+            await self.applyResumePosition()
+            await subtitles
+        }
+    }
+
+    private func checkActive(_ generation: Int) throws {
+        try Task.checkCancellation()
+        guard generation == sessionID else { throw CancellationError() }
+    }
+
+    /// AVPlayer 加载失败且 VLCKit 可用：换内核重新加载一次。
+    private func fallbackToVLCKit(generation: Int) async -> Bool {
+        guard engine is AVPlayerEngine, !usedFallbackEngine, PlaybackEngineFactory.isVLCKitAvailable else {
+            return false
+        }
+        usedFallbackEngine = true
+        let position = currentTime
+        engine.stop()
+        engine = PlaybackEngineFactory.makeVLCKit()
+        do {
+            // 直链可能已经过期：重新获取
+            let source = try await makeSource()
+            try checkActive(generation)
+            currentSource = source
+            try await engine.load(source)
+            try checkActive(generation)
+            await settleEngine(generation)
+            try checkActive(generation)
+            if case .failed(let reason) = engine.state {
+                throw PlaybackError.engine(reason)
+            }
+            engine.rate = rate
+            playbackNotice = "已切换到备用播放内核"
+            scheduleNoticeClear()
+            if position > 1 {
+                await waitUntilPlayable()
+                await engine.seek(to: position)
+                currentTime = position
+            }
+            beginPlayback(generation: generation)
+            return true
+        } catch is CancellationError {
+            return true
+        } catch {
+            return false
+        }
     }
 
     // MARK: - 控制
@@ -146,6 +311,7 @@ final class PlayerViewModel {
             engine.play()
             isPlaying = true
         }
+        updateNowPlaying()
     }
 
     /// App 退到后台：暂停并落盘进度（如需后台音频可后续加开关）。
@@ -153,7 +319,8 @@ final class PlayerViewModel {
         guard isPlaying else { return }
         engine.pause()
         isPlaying = false
-        saveProgress()
+        saveProgress(force: true)
+        updateNowPlaying()
     }
 
     func seek(to value: Double) {
@@ -161,6 +328,7 @@ final class PlayerViewModel {
         // 先更新 UI，再让引擎跳转（进度条点击/拖动立即反馈）
         currentTime = value
         refreshOverlayLines()
+        updateNowPlaying()
         Task { [weak self] in
             guard let self else { return }
             self.lastObservedEngineTime = value
@@ -173,20 +341,36 @@ final class PlayerViewModel {
                     "\(self.file.name) seek 偏差：目标 \(Int(value))s，实际 \(Int(self.engine.currentTime))s"
                 )
             }
-            self.saveProgress()
+            self.saveProgress(force: false)
+        }
+    }
+
+    /// 结束卡片上的「重新播放」。
+    func replay() {
+        Task { @MainActor in
+            await engine.seek(to: 0)
+            currentTime = 0
+            didFinish = false
+            if !isPlaying {
+                togglePlay()
+            }
         }
     }
 
     func setRate(_ newRate: Float) {
         rate = newRate
         engine.rate = newRate
+        updateNowPlaying()
+        // 非结构化 Task：按钮所在的 Task 结束后仍要写盘
+        Task { await rateStore.save(newRate) }
     }
 
     // MARK: - 断点续播
 
     private func applyResumePosition() async {
         guard let saved = await progressStore.progress(for: file.id) else { return }
-        guard saved.position > 5 else { return }
+        // 已经看完的从头播放（自然播完时会删除记录，这里是旧数据的兜底）
+        guard saved.position > 5, !saved.isFinished else { return }
         if saved.duration > 0, saved.position > saved.duration - 15 { return }
         await waitUntilPlayable()
         await engine.seek(to: saved.position)
@@ -195,7 +379,7 @@ final class PlayerViewModel {
         scheduleNoticeClear()
     }
 
-    /// 刚 load 完内核还在打开媒体，此时 seek 会被丢弃；最多等 3 秒进入可播放状态。
+    /// 刚 load 完内核可能还在打开媒体，此时 seek 会被丢弃；最多等 3 秒进入可播放状态。
     private func waitUntilPlayable() async {
         var waited = 0.0
         while !engine.state.isActive, waited < 3 {
@@ -211,10 +395,11 @@ final class PlayerViewModel {
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled else { return }
             self?.resumeNotice = nil
+            self?.playbackNotice = nil
         }
     }
 
-    private func saveProgress() {
+    private func saveProgress(force: Bool) {
         guard phase == .ready, currentTime > 0 else { return }
         let snapshot = PlaybackProgress(
             fileID: file.id,
@@ -224,11 +409,20 @@ final class PlayerViewModel {
             parentID: file.parentID
         )
         Task { [progressStore] in
-            await progressStore.save(snapshot)
+            await progressStore.save(snapshot, force: force)
         }
     }
 
     // MARK: - 错误恢复（直链过期 / 网络中断）
+
+    private func handleEngineFailure(generation: Int) async {
+        if engine is AVPlayerEngine, !usedFallbackEngine {
+            if await fallbackToVLCKit(generation: generation) {
+                return // 已换内核并启动了新的进度循环
+            }
+        }
+        await recoverPlayback()
+    }
 
     private func recoverPlayback() async {
         // 距上次恢复超过 60 秒就重新计数：避免长时间播放中偶发几次中断后再也无法恢复
@@ -243,17 +437,19 @@ final class PlayerViewModel {
         recoveryAttempts += 1
         lastRecoveryAt = Date()
         let position = currentTime
+        defer { isRecovering = false }
         do {
-            // 只在鉴权失败时刷新 token（refreshAccessToken 遇到网络错误会直接抛出）
-            let link = try await session.authorized { token in
-                try await service.playbackURL(fileID: file.id, accessToken: token)
-            }
-            try await engine.load(
-                PlaybackSource(url: link.url, headers: link.headers, title: file.name)
-            )
+            let source = try await makeSource()
+            try await engine.load(source)
             await waitUntilPlayable()
             await engine.seek(to: position)
             currentTime = position
+            // 重新加载会重置倍速与轨道选择：都要恢复，否则字幕/音轨会在恢复后丢失
+            engine.rate = rate
+            markTrackSelectionsForRestore()
+            if kernelSubtitleFile != nil {
+                await applyKernelSubtitle()
+            }
             phase = .ready
             isPlaying = true
             resumeNotice = "播放地址已刷新"
@@ -261,7 +457,57 @@ final class PlayerViewModel {
         } catch {
             phase = .failed("播放恢复失败：\(message(for: error))")
         }
-        isRecovering = false
+    }
+
+    private func markTrackSelectionsForRestore() {
+        guard selectedAudioTrackID != nil || selectedEmbeddedSubtitleID != nil else { return }
+        trackSelectionsPending = true
+        audioSelectionRestored = selectedAudioTrackID == nil
+        subtitleSelectionRestored = selectedEmbeddedSubtitleID == nil
+    }
+
+    /// 内核的轨道列表是异步出来的：恢复播放后的几秒内反复尝试，直到重新选中用户选过的轨道。
+    private func applyPendingTrackSelections() {
+        guard trackSelectionsPending else { return }
+        if let id = selectedAudioTrackID, engine.audioTracks.contains(where: { $0.id == id }) {
+            engine.selectAudioTrack(id: id)
+            audioSelectionRestored = true
+        }
+        if let id = selectedEmbeddedSubtitleID, engine.subtitleTracks.contains(where: { $0.id == id }) {
+            engine.selectSubtitleTrack(id: id)
+            subtitleSelectionRestored = true
+        }
+        if audioSelectionRestored, subtitleSelectionRestored {
+            trackSelectionsPending = false
+        }
+    }
+
+    // MARK: - 音轨 / 内嵌字幕轨
+
+    func selectAudioTrack(id: Int32) {
+        engine.selectAudioTrack(id: id)
+        selectedAudioTrackID = id
+    }
+
+    /// 选择内核里的字幕轨（MKV 内封字幕、AVPlayer 的字幕轨）；传 nil 表示不使用内嵌字幕。
+    func selectEmbeddedSubtitle(id: Int32?) {
+        attachGeneration += 1
+        engine.selectSubtitleTrack(id: id)
+        selectedEmbeddedSubtitleID = id
+        // 外挂/自绘字幕全部让位给内嵌字幕
+        isOverlaySubtitleActive = false
+        primaryCues = []
+        kernelSubtitleFile = nil
+        kernelSubtitleText = nil
+        if id == nil {
+            attachedSubtitleName = nil
+            userDisabledSubtitle = true
+        } else {
+            attachedSubtitleName = engine.subtitleTracks.first { $0.id == id }?.name
+            userDisabledSubtitle = false
+        }
+        refreshOverlayLines()
+        Task { await persistPreference() }
     }
 
     // MARK: - 字幕字体
@@ -295,20 +541,33 @@ final class PlayerViewModel {
 
     // MARK: - 字幕
 
-    func autoAttachSubtitle() async {
-        guard file.isPlayable else { return }
-        do {
-            let page = try await session.authorized { token in
+    /// 同目录下的全部字幕文件（翻页取完；超过 200 个文件的目录不再只看第一页）。
+    private func listSubtitleFiles() async throws -> [GuangyaFile] {
+        let pageSize = 200
+        var result: [GuangyaFile] = []
+        for page in 0..<5 {
+            let list = try await session.authorized { token in
                 try await service.listFiles(
                     parentID: file.parentID,
-                    page: 0,
-                    pageSize: 200,
+                    page: page,
+                    pageSize: pageSize,
                     orderBy: 3,
                     sortType: 0,
                     accessToken: token
                 )
             }
-            let subtitleFiles = page.items.filter { SubtitleMatcher.isSubtitleFile($0.name) }
+            result += list.items.filter { SubtitleMatcher.isSubtitleFile($0.name) }
+            if list.items.count < pageSize { break }
+        }
+        return result
+    }
+
+    func autoAttachSubtitle() async {
+        guard file.isPlayable else { return }
+        let generation = attachGeneration
+        do {
+            let subtitleFiles = try await listSubtitleFiles()
+            guard generation == attachGeneration else { return }
             self.subtitleFiles = subtitleFiles
             let candidates = SubtitleMatcher.candidates(
                 videoName: file.name,
@@ -318,8 +577,14 @@ final class PlayerViewModel {
 
             // 优先恢复该文件记住的字幕选择与偏移
             if let preference = await subtitlePreferenceStore.preference(for: file.id) {
+                guard generation == attachGeneration else { return }
                 mergedOffset = preference.offset
                 subtitleOffsetValue = preference.offset
+                // 用户在这个文件上关闭过字幕：不要每次播放又自动挂回来
+                if preference.shouldSkipAutoMatch {
+                    userDisabledSubtitle = true
+                    return
+                }
                 if let name = preference.primaryFileName,
                    let matched = subtitleFiles.first(where: { $0.name == name }) {
                     await attach(matched, asSecondary: false)
@@ -335,6 +600,8 @@ final class PlayerViewModel {
                let matched = subtitleFiles.first(where: { $0.name == best.fileName }) {
                 await attach(matched, asSecondary: false)
             }
+        } catch is CancellationError {
+            return
         } catch {
             Task {
                 await DiagnosticsCenter.shared.log(
@@ -364,11 +631,15 @@ final class PlayerViewModel {
     }
 
     /// 下载字幕 → 识别编码 → SRT/VTT 走自绘 overlay，ASS 走内核 libass。
+    /// 每次调用领取一个请求代号：网络请求返回时若已有更新的请求，本次结果直接丢弃。
     func attach(_ subtitleFile: GuangyaFile, asSecondary: Bool) async {
+        attachGeneration += 1
+        let generation = attachGeneration
         do {
             let link = try await session.authorized { token in
                 try await service.playbackURL(fileID: subtitleFile.id, accessToken: token)
             }
+            guard generation == attachGeneration else { return }
 
             // CDN 对 Accept/Referer 敏感：先按 */* + Range 请求，失败再退普通 GET
             var headers = link.headers
@@ -379,6 +650,7 @@ final class PlayerViewModel {
                 headers.removeValue(forKey: "Range")
                 response = try await http.send(HTTPRequest(url: link.url, headers: headers))
             }
+            guard generation == attachGeneration else { return }
             guard response.isSuccess else {
                 let status = response.statusCode
                 subtitleNotice = "字幕下载失败（HTTP \(status)）"
@@ -403,7 +675,9 @@ final class PlayerViewModel {
                 primaryCues = []
                 secondaryCues = []
                 secondarySubtitleName = nil
+                selectedEmbeddedSubtitleID = nil
                 subtitleNotice = nil
+                userDisabledSubtitle = false
                 await applyKernelSubtitle()
             } else {
                 // SRT/VTT（或作为副字幕的 ASS）：自绘 overlay，样式可控
@@ -417,13 +691,18 @@ final class PlayerViewModel {
                     isOverlaySubtitleActive = true
                     kernelSubtitleFile = nil
                     kernelSubtitleText = nil
+                    selectedEmbeddedSubtitleID = nil
+                    userDisabledSubtitle = false
                     engine.selectSubtitleTrack(id: nil)
                 }
                 refreshOverlayLines()
                 subtitleNotice = nil
             }
             await persistPreference()
+        } catch is CancellationError {
+            return
         } catch {
+            guard generation == attachGeneration else { return }
             let lemon = LemonError.wrap(error)
             Task {
                 await DiagnosticsCenter.shared.log(
@@ -442,7 +721,8 @@ final class PlayerViewModel {
         if isOverlaySubtitleActive {
             refreshOverlayLines()
         } else {
-            await applyKernelSubtitle()
+            // 内核字幕要重新挂载才能生效：连续调整只在停手后挂一次，不会每点一下就多出一条字幕轨
+            scheduleKernelSubtitleRefresh()
         }
         await persistPreference()
     }
@@ -453,13 +733,15 @@ final class PlayerViewModel {
         if isOverlaySubtitleActive {
             refreshOverlayLines()
         } else {
-            await applyKernelSubtitle()
+            scheduleKernelSubtitleRefresh()
         }
         await persistPreference()
     }
 
     func disableSubtitles() {
+        attachGeneration += 1
         engine.selectSubtitleTrack(id: nil)
+        selectedEmbeddedSubtitleID = nil
         isOverlaySubtitleActive = false
         primaryCues = []
         secondaryCues = []
@@ -468,6 +750,7 @@ final class PlayerViewModel {
         activeSubtitleLines = []
         kernelSubtitleFile = nil
         kernelSubtitleText = nil
+        userDisabledSubtitle = true
         Task { await persistPreference() }
     }
 
@@ -492,16 +775,31 @@ final class PlayerViewModel {
         activeSubtitleLines = lines
     }
 
+    private func scheduleKernelSubtitleRefresh() {
+        kernelRefreshTask?.cancel()
+        kernelRefreshTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, let self else { return }
+            await self.applyKernelSubtitle()
+        }
+    }
+
     private func applyKernelSubtitle() async {
         guard let subtitleFile = kernelSubtitleFile, let rawText = kernelSubtitleText else { return }
         do {
             let shifted = ASSSubtitleShifter.shift(rawText, after: mergedOffset)
             let tempURL = try writeTemporarySubtitle(text: shifted, fileName: subtitleFile.name)
-            // 先清掉旧的外部字幕，避免反复调延迟时叠加多条字幕
+            let previous = kernelSubtitleTempURL
+            kernelSubtitleTempURL = tempURL
+            // 先取消选中旧的外部字幕，再挂上偏移后的新文件
             engine.removeExternalSubtitles()
             try await engine.addExternalSubtitle(url: tempURL, encoding: .utf8)
             attachedSubtitleName = subtitleFile.name
             activeSubtitleLines = []
+            // 旧文件只保留到新字幕挂载成功，避免临时文件越积越多
+            if let previous {
+                try? FileManager.default.removeItem(at: previous)
+            }
         } catch {
             let lemon = LemonError.wrap(error)
             Task {
@@ -519,7 +817,8 @@ final class PlayerViewModel {
         let preference = SubtitlePreference(
             primaryFileName: assignedPrimaryName,
             secondaryFileName: secondarySubtitleName,
-            offset: mergedOffset
+            offset: mergedOffset,
+            subtitlesDisabled: userDisabledSubtitle
         )
         await subtitlePreferenceStore.save(preference, for: file.id)
     }
@@ -539,7 +838,7 @@ final class PlayerViewModel {
         return url
     }
 
-    // MARK: - 音频会话 / 远程控制
+    // MARK: - 音频会话 / 远程控制 / 中断
 
     private func configureAudioSession() {
         do {
@@ -554,12 +853,59 @@ final class PlayerViewModel {
     private func configureRemoteCommands() {
         let controller = NowPlayingController.shared
         controller.onPlay = { [weak self] in self?.togglePlay() }
+        // 缓冲期间引擎状态不是「播放中」，以播放器自己的 isPlaying 为准，锁屏暂停才不会失效
         controller.onPause = { [weak self] in
-            guard let self, self.engine.state == .playing else { return }
+            guard let self, self.isPlaying else { return }
             self.togglePlay()
         }
         controller.onSeek = { [weak self] time in self?.seek(to: time) }
+        controller.onSkip = { [weak self] delta in
+            guard let self else { return }
+            self.seek(to: min(max(self.currentTime + delta, 0), max(self.duration, self.currentTime)))
+        }
+        controller.onNextTrack = { [weak self] in
+            guard let self, let next = self.onNextEpisode else { return false }
+            next()
+            return true
+        }
+        controller.onPreviousTrack = { [weak self] in
+            guard let self, let previous = self.onPreviousEpisode else { return false }
+            previous()
+            return true
+        }
         controller.configure()
+    }
+
+    /// 来电、Siri 等音频中断：开始时暂停，结束且系统允许时恢复播放。
+    private func observeInterruptions() {
+        guard interruptionObserver == nil else { return }
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            // Notification 不是 Sendable：先在回调里取出需要的值，再切回主线程处理
+            let type = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            let options = notification.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt
+            Task { @MainActor in self?.handleInterruption(type: type, options: options) }
+        }
+    }
+
+    private func handleInterruption(type: UInt?, options: UInt?) {
+        guard let rawType = type, let type = AVAudioSession.InterruptionType(rawValue: rawType) else { return }
+        switch type {
+        case .began:
+            resumeAfterInterruption = isPlaying
+            pauseForBackground()
+        case .ended:
+            let shouldResume = AVAudioSession.InterruptionOptions(rawValue: options ?? 0).contains(.shouldResume)
+            if resumeAfterInterruption, shouldResume, !isPlaying {
+                togglePlay()
+            }
+            resumeAfterInterruption = false
+        @unknown default:
+            break
+        }
     }
 
     // MARK: - 进度轮询
@@ -567,7 +913,7 @@ final class PlayerViewModel {
     var formattedPosition: String { Self.format(currentTime) }
     var formattedDuration: String { Self.format(duration) }
 
-    private func startProgressLoop() {
+    private func startProgressLoop(generation: Int) {
         progressTask?.cancel()
         progressTask = Task { [weak self] in
             while !Task.isCancelled {
@@ -576,58 +922,88 @@ final class PlayerViewModel {
                 } catch {
                     break
                 }
-                guard let self else { return }
-                if let guardUntil = self.seekGuardUntil, Date() > guardUntil {
-                    self.seekGuardUntil = nil
-                }
-                let engineTime = self.engine.currentTime
-                let progressed = engineTime > self.lastObservedEngineTime + 0.05
-                self.lastObservedEngineTime = engineTime
-                if self.seekGuardUntil == nil {
-                    self.currentTime = engineTime
-                }
-                if self.duration == 0 {
-                    self.duration = self.engine.duration
-                }
-                switch self.engine.state {
-                case .playing:
-                    self.isPlaying = true
-                    self.isBuffering = false
-                case .paused, .ended:
-                    self.isPlaying = false
-                    self.isBuffering = false
-                case .buffering:
-                    // 时间还在推进说明画面正常，不显示“无限转圈”
-                    self.isBuffering = !progressed
-                default:
-                    break // 准备中保持原状态
-                }
-                self.refreshOverlayLines()
-
-                if self.engine.state == .ended {
-                    self.didFinish = true
-                } else if self.engine.state == .playing {
-                    self.didFinish = false
-                }
-
-                NowPlayingController.shared.update(
-                    title: self.file.name,
-                    duration: self.duration,
-                    position: self.currentTime,
-                    rate: self.rate,
-                    isPlaying: self.isPlaying
-                )
-
-                self.tickCount += 1
-                if self.tickCount % 16 == 0 {
-                    self.saveProgress()
-                }
-
+                guard let self, generation == self.sessionID else { return }
+                self.tick()
                 if case .failed = self.engine.state, !self.isRecovering {
-                    await self.recoverPlayback()
+                    await self.handleEngineFailure(generation: generation)
                 }
             }
         }
+    }
+
+    private func tick() {
+        if let guardUntil = seekGuardUntil, Date() > guardUntil {
+            seekGuardUntil = nil
+        }
+        let engineTime = engine.currentTime
+        let progressed = engineTime > lastObservedEngineTime + 0.05
+        lastObservedEngineTime = engineTime
+        if seekGuardUntil == nil {
+            currentTime = engineTime
+        }
+        if duration == 0 {
+            duration = engine.duration
+        }
+        switch engine.state {
+        case .playing:
+            isPlaying = true
+            isBuffering = false
+        case .paused, .ended:
+            isPlaying = false
+            isBuffering = false
+        case .buffering:
+            // 时间还在推进说明画面正常，不显示“无限转圈”
+            isBuffering = !progressed
+        default:
+            break // 准备中保持原状态
+        }
+        refreshOverlayLines()
+        applyPendingTrackSelections()
+
+        if engine.state == .ended {
+            if !didFinish {
+                didFinish = true
+                // 自然播完：删除进度记录，不再出现在「继续观看」里
+                let fileID = file.id
+                Task { [progressStore] in await progressStore.remove(fileID: fileID) }
+            }
+        } else if engine.state == .playing {
+            didFinish = false
+        }
+
+        updateNowPlaying()
+
+        tickCount += 1
+        if tickCount % 16 == 0 {
+            saveProgress(force: false)
+        }
+    }
+
+    /// 锁屏信息只在标题、时长、倍速、播放状态变化或跳转时更新；
+    /// 剩余时间由系统按倍速自行推算，进度每 30 秒对齐一次即可。
+    private func updateNowPlaying() {
+        let position = currentTime
+        let snapshot = NowPlayingSnapshot(
+            title: file.name,
+            duration: duration,
+            position: position,
+            rate: rate,
+            isPlaying: isPlaying
+        )
+        let stateChanged = snapshot.title != lastNowPlaying.title
+            || snapshot.duration != lastNowPlaying.duration
+            || snapshot.rate != lastNowPlaying.rate
+            || snapshot.isPlaying != lastNowPlaying.isPlaying
+        let drifted = abs(snapshot.position - lastNowPlaying.position) > 30
+        guard stateChanged || drifted else { return }
+        lastNowPlaying = snapshot
+        NowPlayingController.shared.update(
+            title: snapshot.title,
+            duration: snapshot.duration,
+            position: snapshot.position,
+            rate: snapshot.rate,
+            isPlaying: snapshot.isPlaying
+        )
     }
 
     private func message(for error: Error) -> String {

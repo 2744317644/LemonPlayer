@@ -8,10 +8,11 @@ let package = Package(
         .library(name: "LemonMedia", targets: ["LemonMedia"])
     ],
     dependencies: [
+        .package(path: "../LemonCore"),
         .package(path: "../LemonNetwork")
     ],
     targets: [
-        .target(name: "LemonMedia", dependencies: ["LemonNetwork"]),
+        .target(name: "LemonMedia", dependencies: ["LemonCore", "LemonNetwork"]),
         .testTarget(name: "LemonMediaTests", dependencies: ["LemonMedia"])
     ]
 )

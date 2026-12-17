@@ -73,10 +73,4 @@ public struct BangumiEpisode: Decodable, Sendable, Identifiable, Equatable {
         case type
     }
 
-    public var displayName: String {
-        let numbered = ep.map { "第\(Int($0))话" } ?? "第\(Int(sort ?? 0))话"
-        if let nameCN, !nameCN.isEmpty { return "\(numbered) \(nameCN)" }
-        if let name, !name.isEmpty { return "\(numbered) \(name)" }
-        return numbered
-    }
 }

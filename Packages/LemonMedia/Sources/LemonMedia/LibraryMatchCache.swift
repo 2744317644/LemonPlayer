@@ -1,4 +1,5 @@
 import Foundation
+import LemonCore
 
 /// 媒体库匹配缓存：避免每次扫描都请求 Bangumi/TMDB（限流 1 req/s 时很慢）。
 /// - 命中结果的 TTL 默认 30 天；未命中的 TTL 默认 7 天（避免反复请求不存在的标题）。
@@ -40,14 +41,21 @@ public actor LibraryMatchCache {
     private let configuration: Configuration
     private var entries: [String: Entry]
 
-    public init(directory: URL? = nil, configuration: Configuration = .default) {
+    public init(
+        directory: URL? = nil,
+        configuration: Configuration = .default,
+        account: String = AccountScope.currentSubject()
+    ) {
         self.configuration = configuration
 
         let base = directory
             ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        let folder = base.appendingPathComponent("LemonPlayer", isDirectory: true)
+        let root = base.appendingPathComponent("LemonPlayer", isDirectory: true)
+        let folder = AccountScope.directory(under: root, subject: account)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        // 旧版本的缓存放在未隔离的位置：按账号访问时沿用一份
+        AccountScope.adoptLegacyFile("match-cache.json", from: root, to: folder)
         fileURL = folder.appendingPathComponent("match-cache.json")
 
         if let data = try? Data(contentsOf: fileURL),
@@ -100,10 +108,26 @@ public actor LibraryMatchCache {
 
     public func count() -> Int { entries.count }
 
-    /// 清空匹配缓存（含手动纠正，媒体库「清除缓存」用）。
-    public func clear() {
+    /// 清空匹配缓存。
+    /// - Parameter keepingOverrides: 为 true 时保留手动纠正的结果（默认保留：纠正是用户的手工劳动，不应被「清缓存」抹掉）。
+    public func clear(keepingOverrides: Bool = true) {
+        if keepingOverrides {
+            let pinned = entries.filter { $0.value.pinned == true }
+            entries = pinned
+            if pinned.isEmpty {
+                try? FileManager.default.removeItem(at: fileURL)
+            } else {
+                persist()
+            }
+            return
+        }
         entries.removeAll()
         try? FileManager.default.removeItem(at: fileURL)
+    }
+
+    /// 手动纠正的数量（界面提示用）。
+    public func overrideCount() -> Int {
+        entries.values.filter { $0.pinned == true }.count
     }
 
     public static func normalize(_ title: String) -> String {

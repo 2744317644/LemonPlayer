@@ -7,7 +7,6 @@ final class MediaNameParserTests: XCTestCase {
         XCTAssertEqual(parsed.episode, 1)
         XCTAssertEqual(parsed.resolution, "1080p")
         XCTAssertTrue(parsed.title.localizedCaseInsensitiveContains("frieren"))
-        XCTAssertFalse(parsed.isMovie)
     }
 
     func testSeasonEpisodeNaming() {
@@ -41,7 +40,6 @@ final class MediaNameParserTests: XCTestCase {
         let parsed = MediaNameParser.parse("你的名字 (2016) [1080p].mkv")
         XCTAssertEqual(parsed.year, 2016)
         XCTAssertNil(parsed.episode)
-        XCTAssertTrue(parsed.isMovie)
         XCTAssertTrue(parsed.title.contains("你的名字"))
     }
 
@@ -49,5 +47,31 @@ final class MediaNameParserTests: XCTestCase {
         let parsed = MediaNameParser.parse("Mushoku Tensei - 12 [BDRip].mkv")
         XCTAssertEqual(parsed.episode, 12)
         XCTAssertNil(parsed.season)
+    }
+
+    /// 分辨率里的 1920/1080 不是年份。
+    func testResolutionIsNotYear() {
+        XCTAssertNil(MediaNameParser.detectYear(in: "Movie 1920x1080.mkv"))
+        XCTAssertNil(MediaNameParser.detectYear(in: "Movie.1080p.x264.mkv"))
+        XCTAssertEqual(MediaNameParser.detectYear(in: "Movie.2019.1080p.mkv"), 2019)
+        XCTAssertEqual(MediaNameParser.detectYear(in: "你的名字 (2016)"), 2016)
+    }
+
+    func testPlainNumberFileNameIsEpisode() {
+        XCTAssertEqual(MediaNameParser.parse("01.mkv").episode, 1)
+        XCTAssertEqual(MediaNameParser.parse("02v2.mkv").episode, 2)
+        XCTAssertNil(MediaNameParser.parse("Movie 2019.mkv").episode)
+    }
+
+    /// 播放/连播顺序按集号，而不是列表的「最新优先」。
+    func testPlaybackOrderByEpisode() {
+        let files = ["Show - 12.mkv", "Show - 02.mkv", "Show - 01.mkv", "Show - 11.mkv"]
+        let sorted = MediaNameParser.sortedForPlayback(files) { $0 }
+        XCTAssertEqual(sorted, ["Show - 01.mkv", "Show - 02.mkv", "Show - 11.mkv", "Show - 12.mkv"])
+        // 没有集号的排在最后，其余保持原顺序
+        let mixed = ["Extra.mkv", "[Group] Show [02].mkv", "[Group] Show [01].mkv", "Special.mkv"]
+        XCTAssertEqual(MediaNameParser.sortedForPlayback(mixed) { $0 }, ["[Group] Show [01].mkv", "[Group] Show [02].mkv", "Extra.mkv", "Special.mkv"])
+        XCTAssertTrue(MediaNameParser.isInPlaybackOrder("Show - 02.mkv", "Show - 10.mkv"))
+        XCTAssertFalse(MediaNameParser.isInPlaybackOrder("Show - 10.mkv", "Show - 02.mkv"))
     }
 }

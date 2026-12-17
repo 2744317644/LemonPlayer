@@ -73,24 +73,35 @@ public actor BangumiClient {
     // MARK: - 剧集
 
     /// 真实接口是 `/v0/episodes?subject_id=`（不是 `/subjects/{id}/episodes`，后者 404）。
+    /// 接口单页最多 `limit` 条：长篇番剧（几百集）会翻页取全，避免后面的集数没有标题。
     public func episodes(subjectID: Int, type: Int = 0, limit: Int = 100) async throws -> [BangumiEpisode] {
-        var components = URLComponents(url: Self.baseURL.appendingPathComponent("v0/episodes"), resolvingAgainstBaseURL: false)!
-        components.queryItems = [
-            URLQueryItem(name: "subject_id", value: String(subjectID)),
-            URLQueryItem(name: "type", value: String(type)),
-            URLQueryItem(name: "limit", value: String(limit)),
-            URLQueryItem(name: "offset", value: "0")
-        ]
-        let request = HTTPRequest(url: components.url!, headers: defaultHeaders)
-        let response = try await send(request)
-        guard response.isSuccess else {
-            throw BangumiError.requestFailed(statusCode: response.statusCode)
+        var all: [BangumiEpisode] = []
+        var offset = 0
+        // 最多 10 页（1000 集），防止接口异常时无限翻页
+        for _ in 0..<10 {
+            var components = URLComponents(url: Self.baseURL.appendingPathComponent("v0/episodes"), resolvingAgainstBaseURL: false)!
+            components.queryItems = [
+                URLQueryItem(name: "subject_id", value: String(subjectID)),
+                URLQueryItem(name: "type", value: String(type)),
+                URLQueryItem(name: "limit", value: String(limit)),
+                URLQueryItem(name: "offset", value: String(offset))
+            ]
+            let request = HTTPRequest(url: components.url!, headers: defaultHeaders)
+            let response = try await send(request)
+            guard response.isSuccess else {
+                throw BangumiError.requestFailed(statusCode: response.statusCode)
+            }
+            struct Envelope: Decodable {
+                let data: [BangumiEpisode]
+                let total: Int?
+            }
+            let page = try JSONDecoder().decode(Envelope.self, from: response.data)
+            all.append(contentsOf: page.data)
+            offset += limit
+            if page.data.count < limit { break }
+            if let total = page.total, all.count >= total { break }
         }
-        struct Envelope: Decodable {
-            let data: [BangumiEpisode]
-            let total: Int?
-        }
-        return try JSONDecoder().decode(Envelope.self, from: response.data).data
+        return all
     }
 
     // MARK: - 内部
@@ -104,6 +115,14 @@ public actor BangumiClient {
         return try await http.send(request)
     }
 }
+
+/// 自动匹配只需要「搜条目」和「取分集」两个动作；抽出协议便于用桩数据测试匹配编排。
+public protocol BangumiSearching: Sendable {
+    func searchSubjects(keyword: String, limit: Int, type: Int) async throws -> [BangumiSubject]
+    func episodes(subjectID: Int, type: Int, limit: Int) async throws -> [BangumiEpisode]
+}
+
+extension BangumiClient: BangumiSearching {}
 
 public enum BangumiError: Error, Equatable, Sendable {
     case requestFailed(statusCode: Int)

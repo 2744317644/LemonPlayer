@@ -2,19 +2,7 @@ import SwiftUI
 import UIKit
 import LemonCore
 import LemonGuangya
-
-/// 进入播放器时携带的队列（同目录视频，供选集使用）。
-struct PlaybackQueue: Identifiable, Hashable {
-    let id: String
-    let files: [GuangyaFile]
-    let startIndex: Int
-
-    init(files: [GuangyaFile], startIndex: Int) {
-        self.files = files
-        self.startIndex = max(0, min(startIndex, max(0, files.count - 1)))
-        self.id = "\(files.first?.id ?? "empty")#\(self.startIndex)#\(files.count)"
-    }
-}
+import LemonMedia
 
 struct BrowseView: View {
     @Environment(SessionStore.self) private var session
@@ -36,9 +24,7 @@ struct BrowseView: View {
             }
             await model?.start()
         }
-        .navigationDestination(item: $playing) { queue in
-            PlayerView(files: queue.files, startIndex: queue.startIndex)
-        }
+        .playerPresentation(queue: $playing)
         .onChange(of: navigator.browseDestination) { _, destination in
             // 媒体库「在网盘中查看」：切到本页后打开对应目录（置空以便下次同一目录也能触发）
             guard let destination, let model else { return }
@@ -54,12 +40,29 @@ private struct BrowseContent: View {
     @Binding var playing: PlaybackQueue?
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
+    /// 列表最上面可见的文件：离开目录时记下，返回时恢复滚动位置
+    @State private var scrollAnchor: String?
 
     var body: some View {
         VStack(spacing: 0) {
             searchField
 
-            if model.phase == .loading && model.items.isEmpty {
+            if model.crumbs.count > 1 {
+                breadcrumbs
+            }
+
+            if !NetworkMonitor.shared.isConnected, model.items.isEmpty {
+                // 断网时直接提示，而不是等请求超时（最长 20 秒）后才报错
+                ContentUnavailableView {
+                    Label("无网络连接", systemImage: "wifi.slash")
+                } description: {
+                    Text("请检查网络后重试")
+                } actions: {
+                    Button("重试") {
+                        Task { await model.reload() }
+                    }
+                }
+            } else if model.phase == .loading && model.items.isEmpty {
                 // 进入目录后先转圈，而不是先显示占位行再刷新
                 Spacer()
                 ProgressView()
@@ -120,6 +123,34 @@ private struct BrowseContent: View {
             guard !Task.isCancelled else { return }
             toast = nil
         }
+    }
+
+    /// 面包屑：深层目录可以一步跳回任意上级，不必逐级「返回上一级」。
+    private var breadcrumbs: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 4) {
+                ForEach(Array(model.crumbs.enumerated()), id: \.element.id) { offset, crumb in
+                    if offset > 0 {
+                        Image(systemName: "chevron.right")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+                    Button {
+                        Task { await model.jump(to: crumb) }
+                    } label: {
+                        Text(crumb.name)
+                            .font(.caption)
+                            .lineLimit(1)
+                            .foregroundStyle(
+                                offset == model.crumbs.count - 1 ? Color.primary : Color.secondary
+                            )
+                    }
+                    .disabled(offset == model.crumbs.count - 1)
+                }
+            }
+            .padding(.horizontal)
+        }
+        .padding(.bottom, 6)
     }
 
     /// 搜索框常驻在列表上方，不需要下拉才出现。
@@ -210,12 +241,29 @@ private struct BrowseContent: View {
                     }
                 }
 
-                if model.isLoadingMore {
-                    HStack {
+                if model.isLoadingMore || model.isSearchingAllPages {
+                    HStack(spacing: 6) {
                         Spacer()
                         ProgressView()
+                        if model.isSearchingAllPages {
+                            Text("正在搜索全部文件…")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
                         Spacer()
                     }
+                }
+
+                // 翻页失败不悄悄停下：保留入口让用户重试
+                if model.loadMoreFailed {
+                    Button {
+                        Task { await model.loadMore() }
+                    } label: {
+                        Label("加载更多失败，点击重试", systemImage: "arrow.clockwise")
+                            .font(.footnote)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderless)
                 }
 
                 if case .failed(let message) = model.phase {
@@ -234,11 +282,28 @@ private struct BrowseContent: View {
                     ContentUnavailableView(
                         model.searchText.isEmpty ? "空目录" : "没有匹配的文件",
                         systemImage: model.searchText.isEmpty ? "folder" : "magnifyingglass",
-                        description: Text(model.searchText.isEmpty ? "这个目录里没有文件" : "换个关键词试试")
+                        description: Text(
+                            model.searchText.isEmpty
+                                ? "这个目录里没有文件"
+                                : (model.hasMore ? "还有文件没加载完，稍后再试" : "换个关键词试试")
+                        )
                     )
                 }
         }
         .scrollDismissesKeyboard(.immediately)
+        .scrollPosition(id: $scrollAnchor)
+        .onChange(of: scrollAnchor) { _, anchor in
+            model.rememberAnchor(anchor)
+        }
+        .onChange(of: model.currentFolderID) { _, folderID in
+            // 返回上一级 / 面包屑跳转：恢复到离开时的滚动位置
+            scrollAnchor = model.restoredAnchor(for: folderID)
+        }
+        .onChange(of: model.searchText) { _, text in
+            // 搜索只覆盖已加载的文件：先把剩余分页取完，后面的文件也能被搜到
+            guard !text.isEmpty else { return }
+            Task { await model.loadRemainingPagesForSearch() }
+        }
         .refreshable { await model.reload() }
     }
 
@@ -246,7 +311,8 @@ private struct BrowseContent: View {
         if file.isFolder {
             Task { await model.enter(file) }
         } else if file.isPlayable {
-            let queue = model.items.filter(\.isPlayable)
+            // 播放队列按集号排序：列表默认「最新优先」，直接沿用会让选集和自动连播倒着走
+            let queue = MediaNameParser.sortedForPlayback(model.items.filter(\.isPlayable)) { $0.name }
             let index = queue.firstIndex(of: file) ?? 0
             playing = PlaybackQueue(files: queue, startIndex: index)
         } else {
@@ -257,8 +323,17 @@ private struct BrowseContent: View {
 
     private func download(_ file: GuangyaFile) {
         Task {
-            let ok = await model.download(file)
-            showToast(ok ? "已加入下载队列" : "加入下载失败，请稍后重试")
+            showToast(Self.message(for: await model.download(file)))
+        }
+    }
+
+    private static func message(for feedback: BrowseViewModel.DownloadFeedback) -> String {
+        switch feedback {
+        case .enqueued: return "已加入下载队列"
+        case .resumed: return "已继续下载"
+        case .alreadyDownloading: return "这个文件已在下载中"
+        case .alreadyCompleted: return "已下载完成，可在「下载」中播放"
+        case .failed: return "加入下载失败，请稍后重试"
         }
     }
 

@@ -131,12 +131,26 @@ final class LibraryMatchCacheTests: XCTestCase {
         XCTAssertFalse(pinned)
     }
 
-    func testClearRemovesOverrides() async {
+    func testClearRemovesOverridesWhenAsked() async {
         let cache = makeCache()
         await cache.storeOverride(sampleMatch(), for: "标题")
-        await cache.clear()
+        await cache.clear(keepingOverrides: false)
         let pinned = await cache.hasOverride(for: "标题")
         XCTAssertFalse(pinned)
+    }
+
+    /// 「清除媒体库缓存」默认保留手动纠正：那是用户的手工劳动，误触一次不应丢掉。
+    func testClearKeepsOverridesByDefault() async {
+        let cache = makeCache()
+        await cache.store(sampleMatch(), for: "自动")
+        await cache.storeOverride(sampleMatch(), for: "纠正")
+        await cache.clear()
+        let automatic = await cache.lookup(for: "自动")
+        XCTAssertNil(automatic)
+        let pinned = await cache.hasOverride(for: "纠正")
+        XCTAssertTrue(pinned)
+        let count = await cache.overrideCount()
+        XCTAssertEqual(count, 1)
     }
 
     /// 升级前写入的缓存文件没有 pinned 字段，仍需可读。

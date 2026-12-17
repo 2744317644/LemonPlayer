@@ -110,6 +110,12 @@ public enum Redactor {
             with: "$1=***",
             options: .regularExpression
         )
+        // 接口原始响应片段里的 JSON 形式：{"access_token":"...","refresh_token":"..."}
+        result = result.replacingOccurrences(
+            of: ##""(?i)([a-z_]*(?:token|secret|signature|password))"\s*:\s*"[^"]*""##,
+            with: "\"$1\":\"***\"",
+            options: .regularExpression
+        )
         return result
     }
 }

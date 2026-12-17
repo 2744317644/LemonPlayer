@@ -7,8 +7,11 @@ let package = Package(
     products: [
         .library(name: "LemonDownloads", targets: ["LemonDownloads"])
     ],
+    dependencies: [
+        .package(path: "../LemonCore")
+    ],
     targets: [
-        .target(name: "LemonDownloads"),
+        .target(name: "LemonDownloads", dependencies: ["LemonCore"]),
         .testTarget(name: "LemonDownloadsTests", dependencies: ["LemonDownloads"])
     ]
 )

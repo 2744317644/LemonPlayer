@@ -1,4 +1,6 @@
 import Foundation
+#if canImport(Security)
+import Security
 
 /// token 持久化。用 actor 串行化读写，配合上层 single-flight 刷新。
 public actor TokenStore {
@@ -23,3 +25,4 @@ public actor TokenStore {
         try keychain.delete(account: account)
     }
 }
+#endif

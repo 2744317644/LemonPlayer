@@ -17,7 +17,16 @@ public struct TMDBClient: Sendable {
 
     public var isConfigured: Bool { !apiKey.isEmpty }
 
+    /// `search/multi` 会把人物也搜出来：只保留影视条目（movie / tv）。
     public func search(_ query: String, language: String = "zh-CN") async throws -> [TMDBSearchResult] {
+        try await searchAll(query, language: language).filter(Self.isTitle)
+    }
+
+    public static func isTitle(_ result: TMDBSearchResult) -> Bool {
+        result.mediaType == "movie" || result.mediaType == "tv"
+    }
+
+    public func searchAll(_ query: String, language: String = "zh-CN") async throws -> [TMDBSearchResult] {
         guard isConfigured else { return [] }
 
         var components = URLComponents(url: Self.baseURL.appendingPathComponent("search/multi"), resolvingAgainstBaseURL: false)!
@@ -43,6 +52,12 @@ public struct TMDBClient: Sendable {
         return URL(string: path.hasPrefix("/") ? "https://image.tmdb.org/t/p/w500\(path)" : path)
     }
 }
+
+public protocol TMDBSearching: Sendable {
+    func search(_ query: String, language: String) async throws -> [TMDBSearchResult]
+}
+
+extension TMDBClient: TMDBSearching {}
 
 public struct TMDBSearchResult: Decodable, Sendable, Equatable {
     public let id: Int

@@ -24,6 +24,19 @@ final class HTTPPolicyTests: XCTestCase {
         XCTAssertTrue(policy.shouldRetry(transportError: URLError(.timedOut), attempt: 1))
     }
 
+    /// 确定没有网络时不重试，否则断网后要等「超时 × 重试次数」才报错。
+    func testRetryPolicyDoesNotRetryWhenDefinitelyOffline() {
+        let policy = HTTPRetryPolicy(maxAttempts: 3)
+        XCTAssertFalse(policy.shouldRetry(transportError: URLError(.notConnectedToInternet), attempt: 1))
+        XCTAssertFalse(policy.shouldRetry(transportError: URLError(.dataNotAllowed), attempt: 1))
+        XCTAssertTrue(policy.shouldRetry(transportError: URLError(.networkConnectionLost), attempt: 1))
+    }
+
+    /// 断网时 `waitsForConnectivity` 会一直等到资源超时，所以总超时不能太长。
+    func testDefaultResourceTimeoutIsShort() {
+        XCTAssertLessThanOrEqual(HTTPClientConfiguration.default.resourceTimeout, 20)
+    }
+
     func testExponentialBackoffIsCapped() {
         let policy = HTTPRetryPolicy(maxAttempts: 5, baseDelay: 0.5, maxDelay: 2)
         XCTAssertEqual(policy.delay(forAttempt: 1), 0.5, accuracy: 0.001)

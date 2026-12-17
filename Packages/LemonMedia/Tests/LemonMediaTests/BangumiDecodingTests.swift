@@ -37,12 +37,13 @@ final class BangumiDecodingTests: XCTestCase {
         """#
         let episode = try JSONDecoder().decode(BangumiEpisode.self, from: Data(json.utf8))
         XCTAssertEqual(episode.subjectID, 265)
-        XCTAssertEqual(episode.displayName, "第1话 使徒袭来")
+        XCTAssertEqual(episode.nameCN, "使徒袭来")
     }
 
     func testEpisodeSortOnlyFallback() throws {
         let json = #"{"id": 2, "subject_id": 1, "sort": 12.0, "type": 0}"#
         let episode = try JSONDecoder().decode(BangumiEpisode.self, from: Data(json.utf8))
-        XCTAssertEqual(episode.displayName, "第12话")
+        XCTAssertNil(episode.name)
+        XCTAssertEqual(episode.sort, 12.0)
     }
 }

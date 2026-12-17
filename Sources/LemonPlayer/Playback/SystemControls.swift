@@ -35,8 +35,9 @@ final class VolumeController {
         volumeView?.subviews.compactMap { $0 as? UISlider }.first
     }
 
-    var value: Float {
-        slider?.value ?? 0
+    /// 系统音量；滑杆尚未创建时为 nil（调用方不要把它当成 0，否则第一次滑动会从静音开始）。
+    var value: Float? {
+        slider?.value
     }
 
     func set(_ value: Float) {
@@ -45,6 +46,7 @@ final class VolumeController {
 }
 
 /// 隐藏的 MPVolumeView，用来拿系统音量滑杆。
+/// 尺寸不能是 0：否则内部的滑杆不会被创建，音量手势就没有起点。
 struct VolumeControlView: UIViewRepresentable {
     func makeUIView(context: Context) -> MPVolumeView {
         let view = MPVolumeView(frame: CGRect(x: -1000, y: -1000, width: 1, height: 1))
@@ -59,11 +61,18 @@ struct VolumeControlView: UIViewRepresentable {
 /// 屏幕亮度（UIScreen.brightness 是公开 API，但只影响本 App 显示）。
 @MainActor
 enum BrightnessController {
+    /// iOS 26 起 `UIScreen.main` 已弃用：从当前的窗口场景取屏幕。
+    private static var screen: UIScreen? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let scene = scenes.first { $0.activationState == .foregroundActive } ?? scenes.first
+        return scene?.screen
+    }
+
     static var value: Double {
-        UIScreen.main.brightness
+        Double(screen?.brightness ?? 0.5)
     }
 
     static func set(_ value: Double) {
-        UIScreen.main.brightness = min(max(value, 0), 1)
+        screen?.brightness = CGFloat(min(max(value, 0), 1))
     }
 }

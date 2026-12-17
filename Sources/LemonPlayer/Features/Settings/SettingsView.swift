@@ -8,11 +8,24 @@ import LemonSubtitle
 
 struct SettingsView: View {
     @Environment(SessionStore.self) private var session
+    private static let tmdbKeyDefaultsKey = "lemonplayer.tmdb.key"
+    private let tmdbDefaults = AccountDefaults()
     @State private var downloadedBytes: Int64 = 0
     @State private var completedCount = 0
     @State private var showClearConfirm = false
-    @State private var tmdbKey = UserDefaults.standard.string(forKey: "lemonplayer.tmdb.key") ?? ""
+    @State private var showLogoutConfirm = false
+    @State private var showClearFontsConfirm = false
+    /// 调低容量上限会删除已下载的视频：先确认
+    @State private var pendingStorageLimitGB: Int?
+    /// 当前已生效的容量上限（取消调整时恢复用）
+    @State private var appliedLimitGB = UserDefaults.standard.integer(forKey: DownloadsViewModel.storageLimitKey)
+    @State private var showStorageLimitConfirm = false
+    @State private var tmdbKey = AccountDefaults().string(forKey: "lemonplayer.tmdb.key") ?? ""
     @State private var tmdbSaved = false
+    @State private var evictionCount = 0
+    /// 开发者模式（调试功能默认隐藏）：连续点击「版本」7 次开启
+    @State private var developerMode = UserDefaults.standard.bool(forKey: "lemonplayer.developerMode")
+    @State private var versionTaps = 0
     @State private var probeResult: String?
     @State private var probing = false
     @State private var deviceCodeProbe: String?
@@ -36,7 +49,7 @@ struct SettingsView: View {
                 LabeledContent("Bangumi", value: "公开接口（无需登录）")
 
                 Button("退出登录", role: .destructive) {
-                    Task { await session.logout() }
+                    showLogoutConfirm = true
                 }
             }
 
@@ -80,12 +93,20 @@ struct SettingsView: View {
                     Label("容量上限", systemImage: "gauge")
                 }
                 .onChange(of: storageLimitGB) { _, newValue in
-                    UserDefaults.standard.set(newValue, forKey: "lemonplayer.downloads.limitGB")
+                    // 取消调整时把选择器恢复原值，会再次触发这里：已经生效的上限不需要处理
+                    guard newValue != appliedLimitGB else { return }
+                    // 调低上限会立刻删除已下载的视频：先告诉用户会删几个，确认后再执行
                     Task {
-                        await DownloadManager.shared.enforceStorageLimit(
+                        let victims = await DownloadManager.shared.previewStorageEviction(
                             maxBytes: Int64(newValue) * 1024 * 1024 * 1024
                         )
-                        await refreshStorage()
+                        if victims.isEmpty {
+                            applyStorageLimit(newValue)
+                        } else {
+                            evictionCount = victims.count
+                            pendingStorageLimitGB = newValue
+                            showStorageLimitConfirm = true
+                        }
                     }
                 }
 
@@ -101,11 +122,10 @@ struct SettingsView: View {
 
             Section("播放与字幕") {
                 NavigationLink("字幕样式") {
-                    SubtitleStyleSettingsPreview()
+                    SubtitleStyleSettingsView()
                 }
                 Button("清除已导入字幕字体（\(fontCount)）", role: .destructive) {
-                    SubtitleFontStore.removeAll()
-                    fontCount = SubtitleFontStore.count
+                    showClearFontsConfirm = true
                 }
                 .disabled(fontCount == 0)
                 Text("ASS 特效字幕的自定义字体在播放页「字幕 → 导入 ASS 字体」添加；导入后重播生效。")
@@ -119,18 +139,28 @@ struct SettingsView: View {
                     .autocorrectionDisabled()
                 HStack {
                     Button("保存 Key") {
-                        UserDefaults.standard.set(
+                        tmdbDefaults.set(
                             tmdbKey.trimmingCharacters(in: .whitespacesAndNewlines),
-                            forKey: "lemonplayer.tmdb.key"
+                            forKey: Self.tmdbKeyDefaultsKey
                         )
                         tmdbSaved = true
                     }
                     .disabled(tmdbKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Button("清除 Key", role: .destructive) {
+                        tmdbKey = ""
+                        tmdbDefaults.removeObject(forKey: Self.tmdbKeyDefaultsKey)
+                        tmdbSaved = false
+                    }
+                    .disabled(tmdbDefaults.string(forKey: Self.tmdbKeyDefaultsKey)?.isEmpty != false)
                     if tmdbSaved {
                         Label("已保存", systemImage: "checkmark.circle.fill")
                             .font(.caption)
                             .foregroundStyle(.green)
                     }
+                }
+                .onChange(of: tmdbKey) { _, _ in
+                    // 修改后「已保存」不再成立，直到再次点保存
+                    tmdbSaved = false
                 }
                 Text("可选。Bangumi 匹配不到时用 TMDB 兜底海报（真人影视更适用）。留空则只用 Bangumi。")
                     .font(.footnote)
@@ -174,41 +204,53 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("调试") {
-                Button {
-                    Task {
-                        if let token = try? await session.validAccessToken() {
-                            UIPasteboard.general.string = token
-                            tokenCopyNotice = "已复制 access_token（\(token.prefix(12))…）"
-                        } else {
-                            tokenCopyNotice = "未登录或 token 不可用"
+            // 调试功能只在开发者模式显示：access_token 等同于账号登录凭据，不该出现在普通用户的页面上
+            if developerMode {
+                Section("调试") {
+                    Button {
+                        Task {
+                            if let token = try? await session.validAccessToken() {
+                                UIPasteboard.general.string = token
+                                tokenCopyNotice = "已复制 access_token（\(token.prefix(12))…）"
+                            } else {
+                                tokenCopyNotice = "未登录或 token 不可用"
+                            }
+                        }
+                    } label: {
+                        Label("复制 access_token", systemImage: "key")
+                    }
+                    if let tokenCopyNotice {
+                        Text(tokenCopyNotice).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    Text("access_token 就是你的登录凭据，两小时后才失效。不要发给任何人；排查问题请优先导出诊断日志（已脱敏）。")
+                        .font(.footnote)
+                        .foregroundStyle(.orange)
+
+                    Button {
+                        Task { await testFileList() }
+                    } label: {
+                        HStack {
+                            Text("测试根目录文件接口")
+                            Spacer()
+                            if isTestingFile { ProgressView() }
                         }
                     }
-                } label: {
-                    Label("复制 access_token", systemImage: "key")
-                }
-                if let tokenCopyNotice {
-                    Text(tokenCopyNotice).font(.footnote).foregroundStyle(.secondary)
-                }
+                    .disabled(isTestingFile)
+                    if let fileTestResult {
+                        Text(fileTestResult)
+                            .font(.footnote)
+                            .foregroundStyle(fileTestResult.hasPrefix("✅") ? .green : .red)
+                    }
+                    Text("查看文件接口原始响应片段，用于排查解析/路径问题。")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
 
-                Button {
-                    Task { await testFileList() }
-                } label: {
-                    HStack {
-                        Text("测试根目录文件接口")
-                        Spacer()
-                        if isTestingFile { ProgressView() }
+                    Button("关闭开发者模式", role: .destructive) {
+                        developerMode = false
+                        versionTaps = 0
+                        UserDefaults.standard.set(false, forKey: "lemonplayer.developerMode")
                     }
                 }
-                .disabled(isTestingFile)
-                if let fileTestResult {
-                    Text(fileTestResult)
-                        .font(.footnote)
-                        .foregroundStyle(fileTestResult.hasPrefix("✅") ? .green : .red)
-                }
-                Text("排查用：复制 token 发给开发者，或查看文件接口原始响应片段。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
             }
 
             Section("关于") {
@@ -216,6 +258,16 @@ struct SettingsView: View {
                     Text(LemonCore.version)
                 } label: {
                     Label("版本", systemImage: "number")
+                }
+                .contentShape(Rectangle())
+                .onTapGesture {
+                    // 连续点击 7 次开启开发者模式
+                    versionTaps += 1
+                    if versionTaps >= 7, !developerMode {
+                        developerMode = true
+                        versionTaps = 0
+                        UserDefaults.standard.set(true, forKey: "lemonplayer.developerMode")
+                    }
                 }
                 LabeledContent {
                     Text(LemonCore.build)
@@ -236,6 +288,14 @@ struct SettingsView: View {
         }
         .navigationTitle("设置")
         .task { await refreshStorage() }
+        .confirmationDialog("退出登录？", isPresented: $showLogoutConfirm, titleVisibility: .visible) {
+            Button("退出登录", role: .destructive) {
+                Task { await session.logout() }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("本机的媒体库缓存、播放进度和已下载的视频不会被删除。")
+        }
         .alert("确认清理全部下载？", isPresented: $showClearConfirm) {
             Button("取消", role: .cancel) {}
             Button("清理", role: .destructive) {
@@ -246,6 +306,39 @@ struct SettingsView: View {
             }
         } message: {
             Text("已下载的视频文件会被删除，无法恢复。")
+        }
+        .confirmationDialog("调低容量上限？", isPresented: $showStorageLimitConfirm, titleVisibility: .visible) {
+            Button("删除并调低", role: .destructive) {
+                applyStorageLimit(pendingStorageLimitGB ?? storageLimitGB)
+            }
+            Button("取消", role: .cancel) {
+                // 恢复到之前生效的上限
+                storageLimitGB = appliedLimitGB
+                pendingStorageLimitGB = nil
+            }
+        } message: {
+            Text("会有 \(evictionCount) 个已下载的视频被删除（最久没看的先删），进行中的任务不受影响。")
+        }
+        .confirmationDialog("清除已导入的字幕字体？", isPresented: $showClearFontsConfirm, titleVisibility: .visible) {
+            Button("清除", role: .destructive) {
+                SubtitleFontStore.removeAll()
+                fontCount = SubtitleFontStore.count
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("ASS 特效字幕里依赖这些字体会回退为默认字体。")
+        }
+    }
+
+    /// 应用容量上限：超过时自动清理最久未看的已下载视频。
+    private func applyStorageLimit(_ limitGB: Int) {
+        UserDefaults.standard.set(limitGB, forKey: DownloadsViewModel.storageLimitKey)
+        appliedLimitGB = limitGB
+        storageLimitGB = limitGB
+        pendingStorageLimitGB = nil
+        Task {
+            await DownloadManager.shared.enforceStorageLimit(maxBytes: Int64(limitGB) * 1024 * 1024 * 1024)
+            await refreshStorage()
         }
     }
 
@@ -309,25 +402,6 @@ struct SettingsView: View {
             deviceCodeProbe = "✅ 设备码接口正常（有效期 \(code.expiresIn)s / 轮询间隔 \(code.interval)s）"
         } catch {
             deviceCodeProbe = "❌ 设备码接口失败：\(error.localizedDescription)"
-        }
-    }
-}
-
-/// 只读展示当前字幕样式默认值（编辑入口在播放页）。
-private struct SubtitleStyleSettingsPreview: View {
-    @State private var style: SubtitleStyle = .default
-
-    var body: some View {
-        Form {
-            LabeledContent("字号", value: "\(Int(style.fontSize))")
-            LabeledContent("文字颜色", value: style.textColorHex)
-            LabeledContent("描边宽度", value: String(format: "%.1f", style.outlineWidth))
-            LabeledContent("背景不透明度", value: String(format: "%.2f", style.backgroundOpacity))
-            LabeledContent("底部边距", value: "\(Int(style.bottomInset))")
-        }
-        .navigationTitle("字幕样式")
-        .task {
-            style = await SubtitleStyleStore().load()
         }
     }
 }

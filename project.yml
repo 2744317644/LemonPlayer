@@ -46,8 +46,8 @@ targets:
       path: Sources/LemonPlayer/Info.plist
       properties:
         CFBundleDisplayName: LemonPlayer
-        CFBundleShortVersionString: "2.5.0"
-        CFBundleVersion: "33"
+        CFBundleShortVersionString: "2.6.0"
+        CFBundleVersion: "34"
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait

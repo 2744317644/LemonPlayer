@@ -41,10 +41,20 @@ public struct SeriesEpisode: Codable, Hashable, Sendable, Identifiable {
         self.title = title
     }
 
+    /// 列表里显示的名字：有分集标题时带上集号（「第1话 旅程的开始」），方便按集数查找。
     public var displayName: String {
-        if let title, !title.isEmpty { return title }
+        if let title, !title.isEmpty {
+            if let episode { return "第\(episode)话 \(title)" }
+            return title
+        }
         if let episode { return "第\(episode)话" }
         return fileName
+    }
+
+    /// 不带集号的标题（空间有限的位置使用）。
+    public var shortDisplayName: String {
+        if let title, !title.isEmpty { return title }
+        return displayName
     }
 }
 
@@ -141,6 +151,7 @@ public enum LibraryScraper {
     }
 
     /// 分组：同一标题 + 同一季归为一个系列。
+    /// 有「番剧目录」时按目录分组；同一个目录里直接放了多部作品（扁平目录）时再按文件名里的标题拆开。
     public static func group(_ files: [VideoFile]) -> [Group] {
         var buckets: [String: [VideoFile]] = [:]
         var meta: [String: (title: String, season: Int?)] = [:]
@@ -148,6 +159,7 @@ public enum LibraryScraper {
         for file in files {
             let parsed = MediaNameParser.parse(file.name)
             guard !parsed.title.isEmpty else { continue }
+            let season = parsed.season ?? 1
 
             // 优先用「番剧目录」分组：同目录下的 01/02/... 归为同一部番
             let folderID = file.seriesFolderID
@@ -164,7 +176,6 @@ public enum LibraryScraper {
                     .replacingOccurrences(of: "_", with: "")
                 title = parsed.title
             }
-            let season = parsed.season ?? 1
             let key = "\(normalized)#\(season)"
             buckets[key, default: []].append(file)
             if meta[key] == nil {
@@ -172,13 +183,74 @@ public enum LibraryScraper {
             }
         }
 
-        return buckets.keys.sorted().map { key in
+        var groups: [Group] = []
+        for key in buckets.keys.sorted() {
             let info = meta[key] ?? ("", nil)
+            let members = buckets[key] ?? []
+            if let parts = splitFlatFolder(members, key: key, season: info.season) {
+                groups.append(contentsOf: parts)
+            } else {
+                groups.append(Group(key: key, title: info.title, season: info.season, files: members))
+            }
+        }
+        return groups
+    }
+
+    /// 文件名去掉字幕组/画质/集号后的标题，用于区分同一目录下的不同作品。
+    static func fileTitle(_ fileName: String) -> String {
+        var name = fileName
+        if let dot = name.lastIndex(of: ".") {
+            name = String(name[..<dot])
+        }
+        var title = SeriesFolderResolver.cleanTitle(name)
+        let markers = [
+            #"\s-\s\d{1,4}(?:v\d)?$"#,
+            #"(?i)\b(?:s\d{1,2}[ ._-]?)?e(?:p)?[ ._-]?\d{1,4}$"#,
+            #"第\s?\d{1,4}\s?[话話集]"#,
+            #"第\s?[一二三四五六七八九十\d]{1,3}\s?[季期]"#,
+            #"(?i)\bseason[ ._-]?\d{1,2}"#,
+            #"(?i)\bs\d{1,2}\b"#,
+            #"\s\d{1,4}(?:v\d)?$"#
+        ]
+        for marker in markers {
+            title = title.replacingOccurrences(of: marker, with: " ", options: .regularExpression)
+        }
+        return title.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "-_·:：,，")))
+    }
+
+    static func titleKey(_ fileName: String) -> String {
+        fileTitle(fileName).lowercased().filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// 扁平目录（多部作品直接放在同一个目录里）的拆分：
+    /// - 全部带集号：每个标题至少 2 个文件才拆，避免命名不一致的一季被拆散；
+    /// - 全部不带集号（电影/剧场版）：标题不同就是不同作品；
+    /// - 两者都有：无法可靠判断，保持合并。
+    /// 返回 nil 表示不拆分。
+    static func splitFlatFolder(_ files: [VideoFile], key: String, season: Int?) -> [Group]? {
+        guard files.count >= 2 else { return nil }
+        var clusters: [String: [VideoFile]] = [:]
+        for file in files {
+            clusters[titleKey(file.name), default: []].append(file)
+        }
+        guard clusters.count >= 2 else { return nil }
+
+        let episodic = files.allSatisfy { MediaNameParser.detectEpisode(in: $0.name) != nil }
+        let standalone = files.allSatisfy { MediaNameParser.detectEpisode(in: $0.name) == nil }
+        if episodic {
+            guard clusters.values.allSatisfy({ $0.count >= 2 }) else { return nil }
+        } else if !standalone {
+            return nil
+        }
+
+        return clusters.keys.sorted().map { titleKey in
+            let members = clusters[titleKey] ?? []
+            let title = fileTitle(members[0].name)
             return Group(
-                key: key,
-                title: info.title,
-                season: info.season,
-                files: buckets[key] ?? []
+                key: "\(key)@\(titleKey)",
+                title: title.isEmpty ? titleKey : title,
+                season: season,
+                files: members
             )
         }
     }

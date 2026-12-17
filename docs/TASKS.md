@@ -37,9 +37,9 @@
 | T-205 | 文件列表 API（code 信封、117 映射、分页/排序）与模型 | M2 | P0 | Lead | `Packages/LemonGuangya/Sources/Files/**` |
 | T-207 | 搜索：本地过滤（FileSearch）+ 浏览页 searchable | M2 | P1 | Lead | `Packages/LemonGuangya/Sources/Files/FileSearch.swift` |
 | T-210 | 单测补齐：认证/文件/搜索/字幕（4 包 36 用例） | M2 | P0 | Lead | `Packages/**/Tests/**` |
-| T-211 | Token 直登兜底（JWT 格式校验 + `/user/me` 探测 + Keychain/内存兜底） | M2 | P1 | Lead | `Features/Login/**`、`SessionStore.swift` |
+| T-211 | Token 直登兜底（JWT 格式校验 + `/user/me` 探测 + Keychain/内存兜底） | M2 | P1 | Lead | `Features/Login/**`、`SessionStore.swift`（v2.6.0：入口已移除，方法删除） |
 | T-212 | 登录轮询韧性：网络错误退避重试、设备码过期自动换码、回前台自动恢复 | M2 | P0 | Lead | `LoginViewModel`、`HTTPClient` |
-| T-213 | 浏览器授权页兜底（显示/复制设备码 + openURL 授权页） | M2 | P0 | Lead | `LoginView`、`LoginViewModel` |
+| T-213 | 浏览器授权页兜底（显示/复制设备码 + openURL 授权页） | M2 | P0 | Lead | `LoginView`、`LoginViewModel`（v2.6.0：入口已移除，改由网页登录承担兜底） |
 | T-511 | TMDB 兜底（搜索/海报/年份；设置页填 Key；Bangumi 未命中时使用） | M5 | P1 | Lead | `TMDBClient.swift`、`LibraryViewModel` |
 | T-206 | 浏览页：列表、面包屑、排序、下拉刷新、无限滚动 | M2 | P0 | Lead | `Sources/LemonPlayer/Features/Browse/**` |
 | T-303 | 直链获取与解析（signedURL 回退、Referer/UA、117 映射） | M3 | P0 | Lead | `Packages/LemonGuangya/Sources/Files/PlaybackLink.swift` |
@@ -48,7 +48,7 @@
 | T-304 | 播放器 UI：控制栏、进度条、倍速、双击快进退、字幕/音轨菜单 | M3 | P0 | Lead | `Features/Player/**` |
 | T-305 | 进度条与 seek（VLCKit time 映射、拖动） | M3 | P0 | Lead | `Features/Player/PlayerViewModel.swift` |
 | T-306 | 音轨切换菜单 | M3 | P0 | Lead | `Features/Player/PlayerView.swift` |
-| T-307 | 后台音频（AVAudioSession）+ 锁屏 Now Playing + 远程命令 | M3 | P0 | Lead | `Playback/NowPlayingController.swift` |
+| T-307 | 锁屏 Now Playing + 远程命令 + 音频中断恢复（AVAudioSession） | M3 | P0 | Lead | `Playback/NowPlayingController.swift`（实际行为：退到后台暂停，MP4 画中画时继续播放；未实现通用后台音频） |
 | T-404/T-405 | 字幕同名自动匹配 + 编码识别（GBK→UTF-8）接入播放链路 | M4 | P0 | Lead | `PlayerViewModel`、`LemonSubtitle/**` |
 | T-308 | 播放错误恢复：直链失效自动重取 + seek 回原位置 + 失败提示 | M3 | P0 | Lead | `PlayerViewModel` |
 | T-406 | 字幕时间轴校准（±0.1s，SRT 重序列化 / ASS 改时间戳） | M4 | P0 | Lead | `SubtitleSerializer`、`PlayerViewModel` |

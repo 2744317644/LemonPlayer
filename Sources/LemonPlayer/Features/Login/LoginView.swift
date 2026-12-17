@@ -247,6 +247,8 @@ private struct AccountLoginSheet: View {
                                 errorMessage = "账号或密码错误（若确认无误，请改用网页登录）"
                             case .invalidFormat:
                                 errorMessage = "账号格式不正确"
+                            case .verificationRequired:
+                                errorMessage = "需要验证码或安全验证，请改用网页登录"
                             case .unauthorized:
                                 errorMessage = "登录被拒绝，请稍后重试"
                             case .failed(let reason):

@@ -3,7 +3,8 @@ import LemonGuangya
 import LemonMedia
 import LemonPersistence
 
-/// iPad（regular 宽度）媒体库分栏：左侧番剧与继续观看，右侧详情/播放。
+/// iPad（regular 宽度）媒体库分栏：左侧番剧与继续观看，右侧详情。
+/// 播放器不放进详情列：宽度和返回手势都有问题，改为全屏覆盖（见 `playerPresentation`）。
 struct LibrarySplitView: View {
     @Environment(SessionStore.self) private var session
     @Environment(AppNavigator.self) private var navigator
@@ -11,10 +12,11 @@ struct LibrarySplitView: View {
     @State private var selection: Selection?
     @State private var showHidden = false
     @State private var matchingSeries: LibrarySeries?
+    @State private var showClearCacheConfirm = false
+    @State private var playingQueue: PlaybackQueue?
 
     enum Selection: Hashable {
         case series(String)
-        case recent(String)
     }
 
     var body: some View {
@@ -35,7 +37,7 @@ struct LibrarySplitView: View {
                                 Label("已隐藏的番剧（\(model?.hiddenSeries.count ?? 0)）", systemImage: "eye.slash")
                             }
                             Button(role: .destructive) {
-                                Task { await model?.clearAllCaches() }
+                                showClearCacheConfirm = true
                             } label: {
                                 Label("清除媒体库缓存", systemImage: "trash")
                             }
@@ -69,89 +71,171 @@ struct LibrarySplitView: View {
                     .environment(model)
             }
         }
+        .confirmationDialog("清除媒体库缓存？", isPresented: $showClearCacheConfirm, titleVisibility: .visible) {
+            Button("清除（保留纠正匹配的结果）", role: .destructive) {
+                Task { await model?.clearAllCaches(keepingOverrides: true) }
+            }
+            Button("连同纠正匹配的结果一起清除", role: .destructive) {
+                Task { await model?.clearAllCaches(keepingOverrides: false) }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("海报墙会被清空，下次需要重新扫描。「纠正匹配」是你手动指定的结果，默认会保留。")
+        }
+        .fullScreenCover(item: $playingQueue) { queue in
+            PlayerView(files: queue.files, startIndex: queue.startIndex)
+        }
     }
 
     @ViewBuilder
     private var sidebar: some View {
         if let model {
-            switch model.phase {
-            case .scanning:
-                VStack(spacing: 10) {
-                    if let progress = model.scanProgress, progress.total > 0 {
-                        ProgressView(value: Double(progress.done), total: Double(progress.total))
-                            .frame(maxWidth: 200)
-                    } else {
-                        ProgressView()
+            if model.series.isEmpty {
+                switch model.phase {
+                case .scanning:
+                    scanningView(model)
+                case .failed(let message):
+                    ContentUnavailableView {
+                        Label("扫描失败", systemImage: "exclamationmark.triangle")
+                    } description: {
+                        Text(message)
+                    } actions: {
+                        Button("重试") { Task { await model.scan() } }
                     }
-                    Text(model.statusMessage ?? "扫描中…")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                    Button("取消扫描", role: .cancel) { model.cancelScan() }
+                case .idle, .loaded:
+                    seriesList(model)
                 }
-
-            case .failed(let message):
-                ContentUnavailableView {
-                    Label("扫描失败", systemImage: "exclamationmark.triangle")
-                } description: {
-                    Text(message)
-                } actions: {
-                    Button("重试") { Task { await model.scan() } }
-                }
-
-            case .idle, .loaded:
-                List {
-                    if !recentItems(model).isEmpty {
-                        Section("继续观看") {
-                            ForEach(recentItems(model), id: \.fileID) { progress in
-                                Button {
-                                    selection = .recent(progress.fileID)
-                                } label: {
-                                    recentRow(progress)
-                                }
-                                .buttonStyle(.plain)
-                            }
+            } else {
+                // 已有内容：扫描中/刷新失败都保留列表，只在顶部提示
+                seriesList(model)
+                    .safeAreaInset(edge: .top) {
+                        if model.phase == .scanning || model.scanError != nil {
+                            scanBanner(model)
                         }
                     }
-
-                    Section("番剧（\(model.series.count)）") {
-                        if model.series.isEmpty {
-                            Button("扫描网盘") {
-                                Task { await model.scan() }
-                            }
-                        } else {
-                            ForEach(model.series) { series in
-                                Button {
-                                    selection = .series(series.id)
-                                } label: {
-                                    seriesRow(series)
-                                }
-                                .buttonStyle(.plain)
-                                .contextMenu {
-                                    Button {
-                                        matchingSeries = series
-                                    } label: {
-                                        Label("纠正匹配", systemImage: "magnifyingglass")
-                                    }
-                                    Button {
-                                        navigator.openFolder(series: series)
-                                    } label: {
-                                        Label("在网盘中查看", systemImage: "folder")
-                                    }
-                                    Button(role: .destructive) {
-                                        model.hide(series)
-                                    } label: {
-                                        Label("从媒体库隐藏", systemImage: "eye.slash")
-                                    }
-                                }
-                            }
-                        }
+                    .overlay(alignment: .bottom) {
+                        hideUndoNotice(model)
                     }
-                }
-                .listStyle(.sidebar)
             }
         } else {
             ProgressView()
         }
+    }
+
+    private func scanningView(_ model: LibraryViewModel) -> some View {
+        VStack(spacing: 10) {
+            if let progress = model.scanProgress, progress.total > 0 {
+                ProgressView(value: Double(progress.done), total: Double(progress.total))
+                    .frame(maxWidth: 200)
+            } else {
+                ProgressView()
+            }
+            Text(model.statusMessage ?? "扫描中…")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Button("取消扫描", role: .cancel) { model.cancelScan() }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder
+    private func scanBanner(_ model: LibraryViewModel) -> some View {
+        VStack(spacing: 4) {
+            if model.phase == .scanning {
+                ProgressView()
+                Text(model.statusMessage ?? "扫描中…")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("取消", role: .cancel) { model.cancelScan() }
+                    .font(.caption)
+            } else if let error = model.scanError {
+                Label(error, systemImage: "exclamationmark.triangle")
+                    .font(.caption)
+                    .foregroundStyle(.orange)
+                    .lineLimit(2)
+                Button("重试") { Task { await model.scan() } }
+                    .font(.caption)
+            }
+        }
+        .padding(.vertical, 6)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+    }
+
+    @ViewBuilder
+    private func hideUndoNotice(_ model: LibraryViewModel) -> some View {
+        if let hidden = model.lastHiddenSeries {
+            HStack(spacing: 14) {
+                Text("已隐藏「\(hidden.title)」")
+                    .font(.footnote)
+                    .lineLimit(1)
+                Button("撤销") { model.undoHide() }
+                    .font(.footnote.weight(.semibold))
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .background(.ultraThinMaterial, in: Capsule())
+            .padding(.bottom, 16)
+            .task(id: hidden.id) {
+                try? await Task.sleep(for: .seconds(4))
+                if !Task.isCancelled {
+                    model.dismissHideNotice()
+                }
+            }
+        }
+    }
+
+    private func seriesList(_ model: LibraryViewModel) -> some View {
+        List {
+            if !recentItems(model).isEmpty {
+                Section("继续观看") {
+                    ForEach(recentItems(model), id: \.fileID) { progress in
+                        Button {
+                            playingQueue = continueWatchingQueue(for: progress, model: model)
+                        } label: {
+                            recentRow(progress, model: model)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            Section("番剧（\(model.series.count)）") {
+                if model.series.isEmpty {
+                    Button("扫描网盘") {
+                        Task { await model.scan() }
+                    }
+                } else {
+                    ForEach(model.series) { series in
+                        Button {
+                            selection = .series(series.id)
+                        } label: {
+                            seriesRow(series)
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button {
+                                matchingSeries = series
+                            } label: {
+                                Label("纠正匹配", systemImage: "magnifyingglass")
+                            }
+                            Button {
+                                navigator.openFolder(series: series)
+                            } label: {
+                                Label("在网盘中查看", systemImage: "folder")
+                            }
+                            Button(role: .destructive) {
+                                model.hide(series)
+                            } label: {
+                                Label("从媒体库隐藏", systemImage: "eye.slash")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .refreshable { await model.scan() }
     }
 
     @ViewBuilder
@@ -163,14 +247,6 @@ struct LibrarySplitView: View {
                     NavigationStack {
                         SeriesDetailView(series: series)
                             .environment(model)
-                    }
-                } else {
-                    placeholder
-                }
-            case .recent(let fileID):
-                if let progress = model.recent.first(where: { $0.fileID == fileID }) {
-                    NavigationStack {
-                        PlayerView(file: makeFile(from: progress))
                     }
                 } else {
                     placeholder
@@ -187,7 +263,7 @@ struct LibrarySplitView: View {
         ContentUnavailableView {
             Label("选择一个番剧", systemImage: "rectangle.stack")
         } description: {
-            Text("从左侧选择番剧查看剧集，或选择「继续观看」直接播放。")
+            Text("从左侧选择番剧查看剧集，或在「继续观看」里直接接着看。")
         }
     }
 
@@ -195,10 +271,44 @@ struct LibrarySplitView: View {
         model.recent.filter { $0.fileName != nil }
     }
 
-    private func recentRow(_ progress: PlaybackProgress) -> some View {
+    /// 「继续观看」进入这部番的播放队列，播完当前集能接着连播。
+    private func continueWatchingQueue(for progress: PlaybackProgress, model: LibraryViewModel) -> PlaybackQueue? {
+        if let target = model.continueWatchingTarget(for: progress) {
+            return PlaybackQueue(
+                files: target.series.episodes.map {
+                    GuangyaFile(id: $0.id, parentID: $0.parentID, name: $0.fileName, size: 0, kind: .video)
+                },
+                startIndex: target.index
+            )
+        }
+        return PlaybackQueue(
+            files: [
+                GuangyaFile(
+                    id: progress.fileID,
+                    parentID: progress.parentID ?? "",
+                    name: progress.fileName ?? "",
+                    size: 0,
+                    kind: .video
+                )
+            ],
+            startIndex: 0
+        )
+    }
+
+    private func recentRow(_ progress: PlaybackProgress, model: LibraryViewModel) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(progress.fileName ?? "未知视频")
-                .lineLimit(1)
+            // 番剧名 + 集数，而不是原始文件名
+            if let target = model.continueWatchingTarget(for: progress) {
+                Text(target.series.title)
+                    .lineLimit(1)
+                let episode = target.series.episodes[target.index].episode ?? target.index + 1
+                Text("第 \(episode) 集")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(progress.fileName ?? "未知视频")
+                    .lineLimit(1)
+            }
             ProgressView(value: progress.progressFraction)
                 .tint(.yellow)
         }
@@ -232,15 +342,5 @@ struct LibrarySplitView: View {
             Color.secondary.opacity(0.2)
                 .overlay(Image(systemName: "film").foregroundStyle(.secondary))
         }
-    }
-
-    private func makeFile(from progress: PlaybackProgress) -> GuangyaFile {
-        GuangyaFile(
-            id: progress.fileID,
-            parentID: progress.parentID ?? "",
-            name: progress.fileName ?? "",
-            size: 0,
-            kind: .video
-        )
     }
 }

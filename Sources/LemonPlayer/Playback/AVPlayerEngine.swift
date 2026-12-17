@@ -14,8 +14,15 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
     // Swift 6 的 deinit 是 nonisolated，访问非 Sendable 的观察者 token 需要显式标注
     nonisolated(unsafe) private var timeObserver: Any?
     nonisolated(unsafe) private var endObserver: NSObjectProtocol?
+    nonisolated(unsafe) private var statusObservation: NSKeyValueObservation?
     private var playerLayer: AVPlayerLayer?
     private var pipController: AVPictureInPictureController?
+    private var audioTracksValue: [PlaybackTrack] = []
+    private var subtitleTracksValue: [PlaybackTrack] = []
+    private var tracksLoaded = false
+    private var isLoadingTracks = false
+    /// 播到结尾后条目状态会变成「暂停」，用这个标记保住 `.ended`
+    private var didPlayToEnd = false
 
     override init() {
         super.init()
@@ -53,11 +60,18 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
         set { player.rate = newValue }
     }
 
-    var audioTracks: [PlaybackTrack] { [] }
-    var subtitleTracks: [PlaybackTrack] { [] }
+    /// 内嵌音轨（多语轨 MP4 / HLS 可切换）。
+    var audioTracks: [PlaybackTrack] { audioTracksValue }
+
+    /// 内嵌字幕轨（MP4 的 tx3g/WebVTT 字幕、HLS 字幕）。
+    var subtitleTracks: [PlaybackTrack] { subtitleTracksValue }
 
     func load(_ source: PlaybackSource) async throws {
         state = .preparing
+        didPlayToEnd = false
+        tracksLoaded = false
+        audioTracksValue = []
+        subtitleTracksValue = []
 
         let options: [String: Any] = source.headers.isEmpty ? [:] : [
             "AVURLAssetHTTPHeaderFieldsKey": source.headers
@@ -73,12 +87,20 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
             object: item,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor in self?.state = .ended }
+            Task { @MainActor in
+                guard let self else { return }
+                self.didPlayToEnd = true
+                self.state = .ended
+            }
+        }
+        statusObservation = item.observe(\.status, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in self?.refreshState() }
         }
 
         player.replaceCurrentItem(with: item)
         player.play()
-        state = .playing
+        // 条目 readyToPlay 之前保持 .preparing：加载失败会由 refreshState 变成 .failed，
+        // 播放页据此改用 VLCKit 兜底
     }
 
     func play() {
@@ -88,6 +110,7 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
         if wanted > 0, wanted != 1 {
             player.rate = wanted
         }
+        didPlayToEnd = false
         state = .playing
     }
 
@@ -99,18 +122,66 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
     func stop() {
         player.pause()
         player.replaceCurrentItem(with: nil)
+        statusObservation = nil
         state = .ended
     }
 
     func seek(to time: TimeInterval) async {
         let target = CMTime(seconds: max(0, time), preferredTimescale: 600)
-        await player.seek(to: target, toleranceBefore: .zero, toleranceAfter: .zero)
+        // 使用系统默认的时间容差：零容差在拖动进度条时明显更慢
+        await player.seek(to: target)
     }
 
-    func selectAudioTrack(id: Int32) {}
-    func selectSubtitleTrack(id: Int32?) {}
+    func selectAudioTrack(id: Int32) {
+        selectTrack(id: id, characteristic: .audible)
+    }
+
+    func selectSubtitleTrack(id: Int32?) {
+        selectTrack(id: id, characteristic: .legible)
+    }
+
     func addExternalSubtitle(url: URL, encoding: String.Encoding?) async throws {}
     func removeExternalSubtitles() {}
+
+    // MARK: - 轨道
+
+    private func selectTrack(id: Int32?, characteristic: AVMediaCharacteristic) {
+        guard let item = player.currentItem else { return }
+        Task { @MainActor in
+            guard let group = try? await item.asset.loadMediaSelectionGroup(for: characteristic) else { return }
+            if let id, group.options.indices.contains(Int(id)) {
+                item.select(group.options[Int(id)], in: group)
+            } else {
+                item.select(nil, in: group)
+            }
+        }
+    }
+
+    private static func tracks(in group: AVMediaSelectionGroup, kind: TrackKind) -> [PlaybackTrack] {
+        group.options.enumerated().map { index, option in
+            PlaybackTrack(
+                id: Int32(index),
+                name: option.displayName,
+                language: option.extendedLanguageTag,
+                kind: kind
+            )
+        }
+    }
+
+    /// 条目就绪后读取一次音轨/字幕轨列表（异步加载，不阻塞主线程）。
+    private func loadTracksIfNeeded(_ item: AVPlayerItem) {
+        guard !tracksLoaded, !isLoadingTracks, item.status == .readyToPlay else { return }
+        isLoadingTracks = true
+        Task { @MainActor [weak self] in
+            let audio = try? await item.asset.loadMediaSelectionGroup(for: .audible)
+            let subtitle = try? await item.asset.loadMediaSelectionGroup(for: .legible)
+            guard let self, self.player.currentItem === item else { return }
+            self.audioTracksValue = audio.map { Self.tracks(in: $0, kind: .audio) } ?? []
+            self.subtitleTracksValue = subtitle.map { Self.tracks(in: $0, kind: .subtitle) } ?? []
+            self.tracksLoaded = true
+            self.isLoadingTracks = false
+        }
+    }
 
     // MARK: - 渲染层 / PiP / AirPlay
 
@@ -146,13 +217,27 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
     }
 
     private func refreshState() {
-        guard let item = player.currentItem else { return }
-        if item.status == .failed {
+        guard let item = player.currentItem, !didPlayToEnd else { return }
+        switch item.status {
+        case .failed:
             state = .failed(item.error?.localizedDescription ?? "AVPlayer 加载失败")
-            return
-        }
-        if item.status == .readyToPlay, state == .preparing {
-            state = .playing
+        case .readyToPlay:
+            loadTracksIfNeeded(item)
+            switch player.timeControlStatus {
+            case .waitingToPlayAtSpecifiedRate:
+                // 网络卡顿：界面显示转圈
+                state = .buffering(progress: 0)
+            case .paused:
+                state = .paused
+            case .playing:
+                state = .playing
+            @unknown default:
+                break
+            }
+        case .unknown:
+            break // 还在准备，保持 .preparing
+        @unknown default:
+            break
         }
     }
 }
@@ -168,7 +253,12 @@ struct AVPlayerSurface: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ uiView: PlayerLayerView, context: Context) {}
+    func updateUIView(_ uiView: PlayerLayerView, context: Context) {
+        // 视图身份没变但换了引擎时（切集后未重建视图），把新播放器接到现有图层上
+        if uiView.playerLayer.player !== engine.player {
+            engine.attachPlayerLayer(uiView.playerLayer)
+        }
+    }
 }
 
 final class PlayerLayerView: UIView {

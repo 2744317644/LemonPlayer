@@ -169,11 +169,14 @@ public enum SubtitleMatcher {
         if let match = name.firstMatch(of: /\[(\d{1,4})(?:v\d)?\]/) {
             return Int(match.1)
         }
-        if let match = lower.firstMatch(of: /(?:^|[^0-9])(\d{2,3})(?![0-9])(?:[^0-9]|$)/) {
-            let value = Int(match.1)
-            if let value, (1...999).contains(value) {
-                return value
-            }
+        // 紧跟在字母后面的数字是编码/规格（x265、h264），不是集号
+        for match in lower.matches(of: /(?:^|[^0-9a-z])(\d{2,3})(?![0-9])(?:[^0-9]|$)/) {
+            let value = Int(match.1) ?? 0
+            guard (1...999).contains(value) else { continue }
+            // 后面紧跟 bit/bps/hz 的也是规格（10bit、192kbps）
+            let suffix = lower[match.1.endIndex...].prefix(while: \.isLetter)
+            if ["bit", "bps", "hz"].contains(String(suffix)) { continue }
+            return value
         }
         return nil
     }

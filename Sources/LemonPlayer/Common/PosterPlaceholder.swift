@@ -13,8 +13,17 @@ struct PosterPlaceholder: View {
         [.green, .teal]
     ]
 
+    /// 固定算法取色：`hashValue` 每次进程启动都带随机种子，同一部番的颜色会变。
+    private static func paletteIndex(for title: String) -> Int {
+        var hash: UInt64 = 0xcbf29ce484222325
+        for byte in title.utf8 {
+            hash = (hash ^ UInt64(byte)) &* 0x100000001b3
+        }
+        return Int(hash % UInt64(palettes.count))
+    }
+
     var body: some View {
-        let colors = Self.palettes[abs(title.hashValue) % Self.palettes.count]
+        let colors = Self.palettes[Self.paletteIndex(for: title)]
         ZStack {
             LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
             Text(String(title.prefix(1)))

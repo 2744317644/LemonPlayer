@@ -34,18 +34,44 @@ public actor PosterCache {
     }
 
     public func store(_ data: Data, for url: URL) {
-        try? data.write(to: fileURL(for: url), options: .atomic)
+        let target = fileURL(for: url)
+        let previous: Int64
+        if let known = fileSizes[target] {
+            previous = known
+        } else if let attributes = try? FileManager.default.attributesOfItem(atPath: target.path) {
+            previous = (attributes[.size] as? NSNumber)?.int64Value ?? 0
+        } else {
+            previous = 0
+        }
+        try? data.write(to: target, options: .atomic)
+        fileSizes[target] = Int64(data.count)
+        // 增量维护总量：只有超过上限时才需要扫描目录决定淘汰谁
+        if knownBytes == nil {
+            knownBytes = files().reduce(0) { $0 + $1.size }
+        } else {
+            knownBytes = (knownBytes ?? 0) + Int64(data.count) - previous
+        }
         trimIfNeeded()
     }
 
     public func removeAll() {
         try? FileManager.default.removeItem(at: directory)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        knownBytes = 0
+        fileSizes.removeAll()
     }
 
     public func totalBytes() -> Int64 {
-        files().reduce(0) { $0 + $1.size }
+        if let knownBytes { return knownBytes }
+        let entries = files()
+        knownBytes = entries.reduce(0) { $0 + $1.size }
+        fileSizes = Dictionary(uniqueKeysWithValues: entries.map { ($0.url, $0.size) })
+        return knownBytes ?? 0
     }
+
+    /// 缓存的总字节数与各文件大小：写入时增量更新，避免每存一张海报就遍历整个目录。
+    private var knownBytes: Int64?
+    private var fileSizes: [URL: Int64] = [:]
 
     private struct Entry {
         let url: URL
@@ -70,13 +96,15 @@ public actor PosterCache {
     }
 
     private func trimIfNeeded() {
+        guard (knownBytes ?? 0) > maxBytes else { return }
         let current = files()
         var remaining = current.reduce(0) { $0 + $1.size }
-        guard remaining > maxBytes else { return }
         for entry in current.sorted(by: { $0.date < $1.date }) {
+            guard remaining > maxBytes else { break }
             try? FileManager.default.removeItem(at: entry.url)
             remaining -= entry.size
-            if remaining <= maxBytes { break }
+            fileSizes[entry.url] = nil
         }
+        knownBytes = remaining
     }
 }

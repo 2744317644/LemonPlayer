@@ -11,7 +11,9 @@ public enum FileKind: String, Sendable, Codable, CaseIterable {
     case torrent
     case other
 
-    public init(resType: Int?, fileType: Int?) {
+    /// 服务端已给出业务类型时以它为准；未分类的文件按扩展名推断，
+    /// 否则服务端没归类的 MKV 会被当成「其他文件」而无法播放。
+    public init(resType: Int?, fileType: Int?, ext: String? = nil) {
         if resType == 2 {
             self = .folder
             return
@@ -23,8 +25,26 @@ public enum FileKind: String, Sendable, Codable, CaseIterable {
         case 4: self = .document
         case 5: self = .archive
         case 9: self = .torrent
-        default: self = .other
+        default: self = FileKind(ext: ext) ?? .other
         }
+    }
+
+    /// 按扩展名推断（不含点，大小写不敏感）。
+    public init?(ext: String?) {
+        guard let ext = ext?.lowercased(), !ext.isEmpty else { return nil }
+        let table: [(FileKind, Set<String>)] = [
+            (.video, ["mkv", "mp4", "avi", "ts", "m4v", "mov", "webm", "rmvb", "rm", "flv", "wmv", "3gp", "mpg", "mpeg", "m2ts"]),
+            (.audio, ["mp3", "m4a", "aac", "flac", "wav", "ogg", "opus"]),
+            (.image, ["jpg", "jpeg", "png", "gif", "webp", "heic", "bmp"]),
+            (.document, ["pdf", "doc", "docx", "txt", "epub", "md", "xls", "xlsx", "ppt", "pptx"]),
+            (.archive, ["zip", "rar", "7z", "tar", "gz"]),
+            (.torrent, ["torrent"])
+        ]
+        for (kind, extensions) in table where extensions.contains(ext) {
+            self = kind
+            return
+        }
+        return nil
     }
 }
 
@@ -64,14 +84,21 @@ public struct GuangyaFile: Identifiable, Hashable, Sendable, Decodable {
             throw DecodingError.dataCorruptedError(forKey: .id, in: container, debugDescription: "fileId 缺失")
         }
 
-        parentID = (try? container.decode(String.self, forKey: .parentID)) ?? ""
+        // parentId 与 fileId 一样，不同实现里既有 string 也有 number
+        if let string = try? container.decode(String.self, forKey: .parentID) {
+            parentID = string
+        } else if let number = try? container.decode(Int64.self, forKey: .parentID) {
+            parentID = String(number)
+        } else {
+            parentID = ""
+        }
         name = (try? container.decode(String.self, forKey: .name)) ?? ""
         size = (try? container.decode(Int64.self, forKey: .size)) ?? 0
         ext = try? container.decodeIfPresent(String.self, forKey: .ext)
 
         let resType = try? container.decodeIfPresent(Int.self, forKey: .resType)
         let fileType = try? container.decodeIfPresent(Int.self, forKey: .fileType)
-        kind = FileKind(resType: resType, fileType: fileType)
+        kind = FileKind(resType: resType, fileType: fileType, ext: ext)
 
         if let unix = try? container.decodeIfPresent(Int64.self, forKey: .utime) {
             modifiedAt = Date(timeIntervalSince1970: TimeInterval(unix))

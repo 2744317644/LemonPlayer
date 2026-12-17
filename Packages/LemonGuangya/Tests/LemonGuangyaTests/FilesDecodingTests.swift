@@ -120,4 +120,26 @@ final class FilesDecodingTests: XCTestCase {
         XCTAssertEqual(GuangyaFileService.subfoldersToScan(in: [extras, season], isExtrasFolder: isExtras).map(\.id), ["f1", "f2"])
         XCTAssertEqual(GuangyaFileService.subfoldersToScan(in: []).count, 0)
     }
+
+    /// parentId 与 fileId 一样可能返回数字。
+    func testNumericParentIDAndExtFallback() throws {
+        let json = #"{"fileId": 1001, "parentId": 77, "fileName": "[Group] Show - 01.mkv", "fileSize": 1, "ext": "mkv"}"#
+        let file = try JSONDecoder().decode(GuangyaFile.self, from: Data(json.utf8))
+        XCTAssertEqual(file.parentID, "77")
+        // 服务端未给出 fileType：按扩展名识别为视频，否则无法播放
+        XCTAssertEqual(file.kind, .video)
+        XCTAssertTrue(file.isPlayable)
+    }
+
+    func testFileTypeFromExtension() {
+        XCTAssertEqual(FileKind(ext: "MKV"), .video)
+        XCTAssertEqual(FileKind(ext: "mp3"), .audio)
+        XCTAssertEqual(FileKind(ext: "pdf"), .document)
+        XCTAssertNil(FileKind(ext: "xyz"))
+        XCTAssertNil(FileKind(ext: nil))
+        // 服务端给了业务类型时以服务端为准
+        XCTAssertEqual(FileKind(resType: nil, fileType: 4, ext: "mkv"), .document)
+        XCTAssertEqual(FileKind(resType: 2, fileType: nil, ext: "mkv"), .folder)
+    }
+
 }

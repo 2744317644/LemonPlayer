@@ -36,9 +36,17 @@ public struct HTTPRetryPolicy: Sendable, Equatable {
         guard attempt < maxAttempts else { return false }
         if transportError is CancellationError { return false }
         let nsError = transportError as NSError
-        if nsError.domain == NSURLErrorDomain,
-           nsError.code == NSURLErrorCancelled {
-            return false
+        if nsError.domain == NSURLErrorDomain {
+            switch nsError.code {
+            case NSURLErrorCancelled,
+                 NSURLErrorNotConnectedToInternet,
+                 NSURLErrorDataNotAllowed,
+                 NSURLErrorInternationalRoamingOff:
+                // 确定没有网络时重试只会把「等待几分钟才报错」放大三倍
+                return false
+            default:
+                break
+            }
         }
         return true
     }
@@ -62,7 +70,8 @@ public struct HTTPClientConfiguration: Sendable, Equatable {
 
     public init(
         requestTimeout: TimeInterval = 30,
-        resourceTimeout: TimeInterval = 120,
+        // 单次请求（含等待网络恢复、重试之间的等待）的总上限：断网时 20 秒内必须给出结果
+        resourceTimeout: TimeInterval = 20,
         userAgent: String? = HTTPUserAgents.lemonPlayer,
         defaultHeaders: [String: String] = [:],
         retryPolicy: HTTPRetryPolicy = .default

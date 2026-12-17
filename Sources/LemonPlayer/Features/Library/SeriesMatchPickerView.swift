@@ -27,8 +27,14 @@ struct SeriesMatchPickerView: View {
                         guard !isApplying else { return }
                         isApplying = true
                         Task {
-                            await model.rematch(seriesID: series.id, to: subject)
-                            dismiss()
+                            // 条目已改指但分集标题没取到（Bangumi 限流/网络问题）：提示用户，不当作失败
+                            let complete = await model.rematch(seriesID: series.id, to: subject)
+                            if complete {
+                                dismiss()
+                            } else {
+                                errorMessage = "已改指到「\(subject.displayName)」，但分集标题暂时没有取到；稍后重新扫描会自动补全"
+                                isApplying = false
+                            }
                         }
                     } label: {
                         row(subject)

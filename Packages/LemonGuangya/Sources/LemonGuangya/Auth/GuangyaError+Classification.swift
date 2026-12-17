@@ -20,6 +20,7 @@ public extension GuangyaError {
             default: return nil
             }
         case .tokenExpired, .unauthorized: return 401
+        case .verificationRequired: return nil
         }
     }
 
@@ -33,6 +34,8 @@ public extension GuangyaError {
         case .api(let code, _):
             // 117=无效 token；401/403=无权限；4022=账号密码错误（重试无意义）
             return code == 117 || code == 401 || code == 403
+        case .verificationRequired:
+            return false
         }
     }
 }

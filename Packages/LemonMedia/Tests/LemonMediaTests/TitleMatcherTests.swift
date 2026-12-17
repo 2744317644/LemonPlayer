@@ -40,5 +40,10 @@ final class TitleMatcherTests: XCTestCase {
         XCTAssertTrue(TitleMatcher.looksLikeNonAnime("Inori Minase 1st LIVE"))
         XCTAssertTrue(TitleMatcher.looksLikeNonAnime("歌曲欣赏"))
         XCTAssertFalse(TitleMatcher.looksLikeNonAnime("孤独摇滚！"))
+        // 英文关键词整词匹配：番剧名里含 live 不算演唱会
+        XCTAssertFalse(TitleMatcher.looksLikeNonAnime("Love Live!"))
+        XCTAssertFalse(TitleMatcher.looksLikeNonAnime("School-Live!"))
+        XCTAssertFalse(TitleMatcher.looksLikeNonAnime("Livelog"))
+        XCTAssertTrue(TitleMatcher.looksLikeNonAnime("Acoustic Live Tour"))
     }
 }

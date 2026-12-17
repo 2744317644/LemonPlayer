@@ -108,14 +108,25 @@ public struct GuangyaAuthClient: Sendable {
         )
         let response = try await http.send(request)
         guard response.isSuccess else {
-            let raw = Self.message(from: response.data)
-            // 4022 = invalid_account_or_password
-            if raw.contains("invalid_account_or_password") || raw.contains("verification failed") {
-                throw GuangyaError.api(code: 4022, message: "账号或密码错误")
-            }
-            throw GuangyaError.requestFailed(statusCode: response.statusCode, message: raw)
+            throw Self.signinError(
+                statusCode: response.statusCode,
+                message: Self.message(from: response.data)
+            )
         }
         return try TokenBundle.decodeLenient(from: response.data)
+    }
+
+    /// 登录接口的错误映射（纯函数，可单测）：
+    /// 4022 = invalid_account_or_password；`verification failed` 是验证码校验失败，不是密码错误。
+    public static func signinError(statusCode: Int, message: String) -> GuangyaError {
+        let lowered = message.lowercased()
+        if lowered.contains("invalid_account_or_password") {
+            return .api(code: 4022, message: "账号或密码错误")
+        }
+        if lowered.contains("verification") || lowered.contains("captcha") {
+            return .verificationRequired
+        }
+        return .requestFailed(statusCode: statusCode, message: message)
     }
 
     // MARK: - ④ 刷新 token（refresh_token 可能轮换，必须回存）
@@ -194,6 +205,8 @@ public enum GuangyaError: Error, Equatable, Sendable {
     case api(code: Int, message: String)
     case tokenExpired
     case unauthorized
+    /// 登录需要验证码 / 安全验证（账号密码登录无法完成，应改用网页登录）。
+    case verificationRequired
 
     public var localizedDescription: String {
         switch self {
@@ -205,6 +218,8 @@ public enum GuangyaError: Error, Equatable, Sendable {
             return "登录已过期，请重新扫码"
         case .unauthorized:
             return "未授权"
+        case .verificationRequired:
+            return "需要安全验证，请改用网页登录"
         }
     }
 }

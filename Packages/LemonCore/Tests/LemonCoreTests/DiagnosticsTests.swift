@@ -17,6 +17,17 @@ final class DiagnosticsTests: XCTestCase {
         XCTAssertTrue(redacted.contains("x=1"))
     }
 
+    /// 接口原始响应片段里的 JSON 形式 token 也要脱敏。
+    func testRedactionMasksJSONTokens() throws {
+        let json = #"{"access_token":"eyJabc.def.ghi","refresh_token":"r-123","sub":"u1","expires_in":3600}"#
+        let redacted = try XCTUnwrap(Redactor.scrub("响应：\(json)"))
+        XCTAssertFalse(redacted.contains("eyJabc.def.ghi"))
+        XCTAssertFalse(redacted.contains("r-123"))
+        XCTAssertTrue(redacted.contains("\"access_token\":\"***\""))
+        XCTAssertTrue(redacted.contains("\"sub\":\"u1\""))
+        XCTAssertTrue(redacted.contains("3600"))
+    }
+
     func testRingBufferLimit() async {
         let center = DiagnosticsCenter(maxEntries: 5)
         for index in 0..<20 {

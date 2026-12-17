@@ -7,6 +7,8 @@ public enum DevicePollResult: Equatable, Sendable {
     case pending
     case authorized(TokenBundle)
     case expired
+    /// 服务端要求放慢轮询：延长间隔后继续，不算失败。
+    case slowDown
     case failed(String)
 
     public static func decode(data: Data, statusCode: Int) -> DevicePollResult {
@@ -51,6 +53,8 @@ public enum DevicePollResult: Equatable, Sendable {
             return .pending
         case "expired_token":
             return .expired
+        case "slow_down":
+            return .slowDown
         case "access_denied":
             return .failed("授权被拒绝，请重试")
         case .some(let code):

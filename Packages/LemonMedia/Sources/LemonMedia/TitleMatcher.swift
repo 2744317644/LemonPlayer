@@ -2,14 +2,40 @@ import Foundation
 
 /// 标题匹配：季数识别 + 相似度校验，避免把「第三季」匹配成「第二季」。
 public enum TitleMatcher {
-    private static let nonAnimeKeywords = [
-        "live", "concert", "music video", "演唱", "音乐会", "歌曲", "谈话",
-        "radio", "广播", "guitar hero", "吉他英雄", "making", "花絮", "专访",
+    /// 英文关键词按整词匹配；`live` 单独出现时不算——「Love Live!」「School-Live!」都是番剧名，
+    /// 只有标题里同时出现序号/年份或 tour、concert 这类词时才当成演唱会。
+    private static let nonAnimeWords = ["concert", "radio", "making"]
+    private static let nonAnimePhrases = ["music video", "guitar hero", "making of"]
+    private static let liveSignal = try! NSRegularExpression(
+        pattern: #"(?i)\d|\b(?:tour|concert|session|perform|festival|budokan|arena|hall|live)\s*(?:tour|concert|session)"#
+    )
+    private static let nonAnimeChineseKeywords = [
+        "演唱", "音乐会", "歌曲", "谈话", "广播", "吉他英雄", "花絮", "专访"
     ]
 
     public static func looksLikeNonAnime(_ title: String) -> Bool {
         let lowered = title.lowercased()
-        return nonAnimeKeywords.contains { lowered.contains($0) }
+        if nonAnimeChineseKeywords.contains(where: lowered.contains) {
+            return true
+        }
+        if nonAnimePhrases.contains(where: lowered.contains) {
+            return true
+        }
+        let words = lowered
+            .split { !$0.isLetter && !$0.isNumber }
+            .map(String.init)
+        if words.contains(where: nonAnimeWords.contains) {
+            return true
+        }
+        if words.contains("live") {
+            // 「Love Live! 2nd Season」这类带季标记的仍是番剧
+            if lowered.contains("season") || title.contains("季") || title.contains("期") {
+                return false
+            }
+            let range = NSRange(lowered.startIndex..., in: lowered)
+            return liveSignal.firstMatch(in: lowered, range: range) != nil
+        }
+        return false
     }
 
     /// 从标题提取季数：第三季 / Season 2 / S03 / ② / Ⅱ / ∬。

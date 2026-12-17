@@ -21,6 +21,18 @@ enum PlaybackEngineFactory {
         #endif
     }
 
+    /// 当前构建是否带 MobileVLCKit（AVPlayer 打开失败时用它兜底）。
+    static var isVLCKitAvailable: Bool { isRealEngineAvailable }
+
+    /// 直接创建 VLCKit 内核（AVPlayer 兜底用）；没有 VLCKit 时退回 Mock。
+    static func makeVLCKit() -> PlaybackEngine {
+        #if canImport(MobileVLCKit)
+        return VLCKitEngine(fontsDirectory: SubtitleFontStore.directory)
+        #else
+        return MockPlaybackEngine()
+        #endif
+    }
+
     static var isRealEngineAvailable: Bool {
         #if canImport(MobileVLCKit)
         return true

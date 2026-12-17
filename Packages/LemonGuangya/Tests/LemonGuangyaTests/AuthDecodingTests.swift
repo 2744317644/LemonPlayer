@@ -85,4 +85,28 @@ final class AuthDecodingTests: XCTestCase {
     func testLenientDecodeMissingTokenThrows() {
         XCTAssertThrowsError(try TokenBundle.decodeLenient(from: Data("{}".utf8)))
     }
+
+    /// slow_down 是「放慢轮询」而不是失败。
+    func testSlowDownPoll() {
+        let json = #"{"error":"slow_down","error_description":"slow down"}"#
+        XCTAssertEqual(DevicePollResult.decode(data: Data(json.utf8), statusCode: 400), .slowDown)
+    }
+
+    func testSigninErrorMapping() {
+        XCTAssertEqual(
+            GuangyaAuthClient.signinError(statusCode: 400, message: "invalid_account_or_password"),
+            .api(code: 4022, message: "账号或密码错误")
+        )
+        // 验证码校验失败不是密码错误
+        XCTAssertEqual(
+            GuangyaAuthClient.signinError(statusCode: 400, message: "verification failed"),
+            .verificationRequired
+        )
+        XCTAssertEqual(
+            GuangyaAuthClient.signinError(statusCode: 503, message: "oops"),
+            .requestFailed(statusCode: 503, message: "oops")
+        )
+        XCTAssertFalse(GuangyaError.verificationRequired.isAuthFailure)
+    }
+
 }

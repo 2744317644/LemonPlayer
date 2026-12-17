@@ -5,12 +5,14 @@ import LemonGuangya
 import LemonNetwork
 import LemonPersistence
 
-/// Token 直登结果（UI 据此给出具体原因）。
+/// 登录结果（UI 据此给出具体原因）。
 enum TokenLoginResult: Equatable {
     case success(String)
     case invalidFormat
     case invalidCredentials
     case unauthorized
+    /// 账号密码登录需要验证码 / 安全验证：只能改用网页登录
+    case verificationRequired
     case failed(String)
 }
 
@@ -33,6 +35,8 @@ final class SessionStore {
     /// Keychain 写入失败时的内存兜底（侧载环境偶发），保证本次会话可用。
     @ObservationIgnored private var volatileCredentials: Credentials?
     @ObservationIgnored private var refreshTask: Task<String, Error>?
+    /// 每次新建/作废刷新任务递增；任务结束时只有「还是最新那个」才清掉 refreshTask
+    @ObservationIgnored private var refreshGeneration = 0
     @ObservationIgnored private var isRestoring = false
 
     init(
@@ -80,12 +84,17 @@ final class SessionStore {
                 try? await tokens.save(credentials)
                 volatileCredentials = credentials
             }
+            // 本地数据（媒体库、进度、下载）按账号隔离
+            AccountScope.setCurrentSubject(credentials.subject)
             state = .loggedIn(subject: credentials.subject ?? "已登录")
         } catch {
             // 刷新失败：区分「登录态失效」与「网络异常」，后者保留 token 以便重试。
             let lemon = LemonError.wrap(error)
             await DiagnosticsCenter.shared.log(lemon, category: "auth")
             if let guangya = error as? GuangyaError, guangya.isAuthFailure {
+                // 登录态已失效：清掉 Keychain 里的旧 token，否则每次启动都会再拿它请求一次
+                volatileCredentials = nil
+                try? await tokens.clear()
                 state = .loggedOut
             } else {
                 state = .failed(lemon.errorDescription ?? "登录状态恢复失败，请检查网络后重试")
@@ -108,6 +117,7 @@ final class SessionStore {
             // 侧载/描述文件异常时 Keychain 可能不可写：本次会话先用内存凭据
             Task { await DiagnosticsCenter.shared.log(.warning, "auth", "Keychain 写入失败，使用内存凭据：\(error.localizedDescription)") }
         }
+        AccountScope.setCurrentSubject(credentials.subject)
         state = .loggedIn(subject: credentials.subject ?? "已登录")
     }
 
@@ -116,40 +126,10 @@ final class SessionStore {
         cancelPendingRefresh()
         volatileCredentials = nil
         try? await tokens.clear()
+        // 网页登录用的 cookie / localStorage 也要清掉：否则下次点「网页登录」会直接登回旧账号
+        WebLoginSession.clearStoredData()
+        AccountScope.setCurrentSubject(nil)
         state = .loggedOut
-    }
-
-    /// 兜底登录：直接粘贴 access_token（JWT）。
-    /// 只强校验 JWT 形态；/user/me 失败不阻断（可能只是探针接口限制）。
-    func loginWithAccessToken(_ rawToken: String) async -> TokenLoginResult {
-        let token = rawToken.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard token.split(separator: ".").count == 3 else { return .invalidFormat }
-
-        var subject: String?
-        do {
-            subject = try await auth.me(accessToken: token).subject
-        } catch {
-            Task {
-                await DiagnosticsCenter.shared.log(
-                    .warning,
-                    "auth",
-                    "Token 直登 /user/me 探测失败（继续登录）：\(error.localizedDescription)"
-                )
-            }
-        }
-
-        cancelPendingRefresh()
-        let credentials = Credentials(
-            accessToken: token,
-            refreshToken: "",
-            expiresAt: Date().addingTimeInterval(3600),
-            subject: subject
-        )
-        volatileCredentials = credentials
-        try? await tokens.save(credentials)
-        state = .loggedIn(subject: subject ?? "已登录")
-        Task { await DiagnosticsCenter.shared.log(.info, "auth", "Token 直登成功") }
-        return .success(subject ?? "已登录")
     }
 
     /// 网页登录抓到的 token 直接落库（refresh_token 可用时保存）。
@@ -175,6 +155,7 @@ final class SessionStore {
         )
         volatileCredentials = credentials
         try? await tokens.save(credentials)
+        AccountScope.setCurrentSubject(resolvedSubject)
         state = .loggedIn(subject: resolvedSubject ?? "已登录")
         Task { await DiagnosticsCenter.shared.log(.info, "auth", "网页登录成功") }
         return .success(resolvedSubject ?? "已登录")
@@ -208,6 +189,7 @@ final class SessionStore {
             )
             volatileCredentials = credentials
             try? await tokens.save(credentials)
+            AccountScope.setCurrentSubject(subject)
             state = .loggedIn(subject: subject ?? "已登录")
             Task {
                 await DiagnosticsCenter.shared.log(
@@ -225,6 +207,9 @@ final class SessionStore {
                     return .unauthorized
                 case .api(let code, _) where code == 4022:
                     return .invalidCredentials
+                case .verificationRequired:
+                    // 验证码校验失败不是密码错误：提示改用网页登录
+                    return .verificationRequired
                 default:
                     return .failed(guangya.localizedDescription)
                 }
@@ -233,23 +218,23 @@ final class SessionStore {
         }
     }
 
-    /// 有效的 access_token（未登录/过期返回 nil）。M2 的浏览接口会用到。
-    func currentAccessToken() async -> String? {
-        guard let credentials = try? await tokens.load(), !credentials.isExpired() else {
-            return nil
-        }
-        return credentials.accessToken
-    }
-
     /// 有效 access_token；过期时自动刷新（single-flight，避免并发互踢 refresh_token）。
     func validAccessToken() async throws -> String {
-        guard let credentials = (try? await tokens.load()) ?? volatileCredentials else {
+        guard let credentials = await currentCredentials() else {
             throw GuangyaError.unauthorized
         }
         if !credentials.isExpired() {
             return credentials.accessToken
         }
         return try await refreshAccessToken()
+    }
+
+    /// 当前凭据：内存里的永远是本进程最新的（Keychain 写入失败时磁盘上还是旧 token），优先用它。
+    private func currentCredentials() async -> Credentials? {
+        if let volatile = volatileCredentials {
+            return volatile
+        }
+        return try? await tokens.load()
     }
 
     /// 带「401/117 自动重登一次」的调用入口：业务只关心成功结果。
@@ -292,6 +277,7 @@ final class SessionStore {
     private func cancelPendingRefresh() {
         refreshTask?.cancel()
         refreshTask = nil
+        refreshGeneration += 1
     }
 
     @discardableResult
@@ -300,8 +286,10 @@ final class SessionStore {
             return try await existing.value
         }
 
+        refreshGeneration += 1
+        let generation = refreshGeneration
         let task = Task { [self] () throws -> String in
-            guard let credentials = (try? await tokens.load()) ?? volatileCredentials else {
+            guard let credentials = await currentCredentials() else {
                 throw GuangyaError.unauthorized
             }
             let refreshed = try await auth.refresh(refreshToken: credentials.refreshToken)
@@ -314,17 +302,23 @@ final class SessionStore {
             )
             try? await tokens.save(newCredentials)
             volatileCredentials = newCredentials
+            AccountScope.setCurrentSubject(newCredentials.subject)
             return newCredentials.accessToken
         }
         refreshTask = task
 
         do {
             let token = try await task.value
-            refreshTask = nil
+            // 期间可能已经被 logout / 重新登录作废并换了新任务：只有「还是最新那个」才清
+            if generation == refreshGeneration {
+                refreshTask = nil
+            }
             state = .loggedIn(subject: volatileCredentials?.subject ?? "已登录")
             return token
         } catch {
-            refreshTask = nil
+            if generation == refreshGeneration {
+                refreshTask = nil
+            }
             // 网络异常、限流、5xx 都会走到这里：不能把用户踢回登录页
             if Self.isAuthFailure(error) {
                 state = .loggedOut

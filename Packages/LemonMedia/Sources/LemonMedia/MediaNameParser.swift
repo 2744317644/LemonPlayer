@@ -7,22 +7,19 @@ public struct ParsedMediaName: Equatable, Sendable {
     public let season: Int?
     public let episode: Int?
     public let resolution: String?
-    public let isMovie: Bool
 
     public init(
         title: String,
         year: Int? = nil,
         season: Int? = nil,
         episode: Int? = nil,
-        resolution: String? = nil,
-        isMovie: Bool = false
+        resolution: String? = nil
     ) {
         self.title = title
         self.year = year
         self.season = season
         self.episode = episode
         self.resolution = resolution
-        self.isMovie = isMovie
     }
 
     public var searchQuery: String { title }
@@ -46,7 +43,6 @@ public enum MediaNameParser {
         let year = detectYear(in: name)
         let season = detectSeason(in: name)
         let episode = detectEpisode(in: name)
-        let isMovie = episode == nil && !name.lowercased().contains("tv")
 
         var title = name
         title = removeBracketTags(title)
@@ -66,8 +62,7 @@ public enum MediaNameParser {
             year: year,
             season: season,
             episode: episode,
-            resolution: resolution,
-            isMovie: isMovie
+            resolution: resolution
         )
     }
 
@@ -81,8 +76,9 @@ public enum MediaNameParser {
         return nil
     }
 
+    /// 四位年份；`1920x1080` 这类分辨率里的数字不算。
     public static func detectYear(in name: String) -> Int? {
-        guard let range = name.range(of: #"(19|20)\d{2}"#, options: .regularExpression) else {
+        guard let range = name.range(of: #"(?<![\dxX])(19|20)\d{2}(?![\dxX])"#, options: .regularExpression) else {
             return nil
         }
         return Int(name[range])
@@ -106,15 +102,20 @@ public enum MediaNameParser {
     }
 
     public static func detectEpisode(in name: String) -> Int? {
-        let lower = name.lowercased()
+        // 先去掉视频扩展名，否则「Show - 01.mkv」里集号后面跟着 `.mkv`，结尾规则匹配不上
+        var base = name
+        if let dot = base.lastIndex(of: "."), videoExtensions.contains(base[base.index(after: dot)...].lowercased()) {
+            base = String(base[..<dot])
+        }
+        let lower = base.lowercased()
         if let match = lower.firstMatch(of: /s\d{1,2}[ ._-]?e(\d{1,4})/) {
             return Int(match.1)
         }
-        if let match = name.firstMatch(of: /第\s?(\d{1,4})\s?[话話集]/) {
+        if let match = base.firstMatch(of: /第\s?(\d{1,4})\s?[话話集]/) {
             return Int(match.1)
         }
         // [01] / [02v2] / [11.5]；[2019] 这类年份方括号不算集数
-        for match in name.matches(of: /\[(\d{1,4})(?:\.\d)?(?:v\d)?\]/) {
+        for match in base.matches(of: /\[(\d{1,4})(?:\.\d)?(?:v\d)?\]/) {
             if let value = Int(match.1), !(1900...2100).contains(value) {
                 return value
             }
@@ -123,11 +124,43 @@ public enum MediaNameParser {
         if let match = lower.firstMatch(of: /(?:^|[ ._-])e(?:p)?[ ._-]?(\d{1,4})(?:[^0-9]|$)/) {
             return Int(match.1)
         }
-        // 常见 " - 01" 形式
-        if let match = name.firstMatch(of: /\s-\s(\d{1,4})(?:v\d)?(?:\s|$|\[)/) {
+        // 常见 " - 01" / " - 01v2" 形式（结尾或后面还有标签）
+        if let match = base.firstMatch(of: /\s-\s(\d{1,4})(?:v\d)?(?:\s|$|\[)/) {
+            return Int(match.1)
+        }
+        // 整个文件名（去扩展名后）就是集号："01" / "02v2"
+        if let match = lower.wholeMatch(of: /\s*(\d{1,4})(?:v\d)?\s*/) {
             return Int(match.1)
         }
         return nil
+    }
+
+    // MARK: - 播放队列排序
+
+    /// 同目录视频的播放/连播顺序：有集号的按集号升序（没有集号的排在最后），再按文件名。
+    public static func isInPlaybackOrder(_ lhs: String, _ rhs: String) -> Bool {
+        let left = detectEpisode(in: lhs)
+        let right = detectEpisode(in: rhs)
+        switch (left, right) {
+        case let (x?, y?):
+            if x != y { return x < y }
+        case (nil, _?):
+            return false
+        case (_?, nil):
+            return true
+        case (nil, nil):
+            break
+        }
+        return lhs.localizedStandardCompare(rhs) == .orderedAscending
+    }
+
+    /// 按播放顺序排列一组文件名对应的值（稳定排序）。
+    public static func sortedForPlayback<T>(_ items: [T], fileName: (T) -> String) -> [T] {
+        items.enumerated().sorted { lhs, rhs in
+            if isInPlaybackOrder(fileName(lhs.element), fileName(rhs.element)) { return true }
+            if isInPlaybackOrder(fileName(rhs.element), fileName(lhs.element)) { return false }
+            return lhs.offset < rhs.offset
+        }.map(\.element)
     }
 
     // MARK: - 清理

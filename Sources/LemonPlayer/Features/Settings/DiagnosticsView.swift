@@ -7,6 +7,9 @@ struct DiagnosticsView: View {
     @State private var exportURL: URL?
     @State private var showShare = false
     @State private var filter: Filter = .all
+    @State private var showClearConfirm = false
+    /// 被展开显示全文的日志条目
+    @State private var expanded: Set<UUID> = []
 
     enum Filter: String, CaseIterable, Identifiable {
         case all = "全部"
@@ -70,7 +73,23 @@ struct DiagnosticsView: View {
                         }
                         Text(entry.message)
                             .font(.caption.monospaced())
-                            .lineLimit(3)
+                            // 默认最多 3 行；点一下展开全文，再点收起
+                            .lineLimit(expanded.contains(entry.id) ? nil : 3)
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        if expanded.contains(entry.id) {
+                            expanded.remove(entry.id)
+                        } else {
+                            expanded.insert(entry.id)
+                        }
+                    }
+                    .contextMenu {
+                        Button {
+                            UIPasteboard.general.string = "[\(entry.category)] \(entry.message)"
+                        } label: {
+                            Label("复制这条日志", systemImage: "doc.on.doc")
+                        }
                     }
                 }
             }
@@ -100,14 +119,23 @@ struct DiagnosticsView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Button("清空", role: .destructive) {
-                    Task {
-                        await DiagnosticsCenter.shared.clear()
-                        entries = await DiagnosticsCenter.shared.recent(limit: 200)
-                    }
+                    showClearConfirm = true
                 }
             }
         }
         .task { await reload() }
+        .confirmationDialog("清空诊断日志？", isPresented: $showClearConfirm, titleVisibility: .visible) {
+            Button("清空", role: .destructive) {
+                Task {
+                    await DiagnosticsCenter.shared.clear()
+                    expanded.removeAll()
+                    entries = await DiagnosticsCenter.shared.recent(limit: 200)
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("日志只保存在本机内存里，清空后无法恢复。排查问题时建议先导出再清空。")
+        }
         .sheet(isPresented: $showShare) {
             if let exportURL {
                 ShareSheet(items: [exportURL])

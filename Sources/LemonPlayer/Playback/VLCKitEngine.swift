@@ -24,7 +24,13 @@ final class VLCKitEngine: NSObject, PlaybackEngine {
 
     // MARK: - 渲染视图绑定（VLCKit 用 drawable）
 
+    private weak var renderView: UIView?
+
+    /// 当前绑定的渲染视图（供 SwiftUI 在引擎变化后判断是否需要重新绑定）。
+    var boundRenderView: UIView? { renderView }
+
     func attachRenderSurface(_ view: UIView) {
+        renderView = view
         player.drawable = view
     }
 
@@ -80,7 +86,8 @@ final class VLCKitEngine: NSObject, PlaybackEngine {
     }
 
     func play() {
-        guard stateValue.isActive else { return }
+        // 刚进入播放页、媒体还在打开时点「暂停」再点「播放」：这里不能直接返回，
+        // 否则播放被丢弃、界面短暂停在错误状态。VLC 对未打开的媒体调用 play 是安全的。
         player.play()
     }
 

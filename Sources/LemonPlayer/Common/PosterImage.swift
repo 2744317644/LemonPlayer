@@ -58,7 +58,7 @@ final class PosterImageLoader {
     private let disk = PosterCache()
     private let memory = NSCache<NSString, UIImage>()
     /// 同一 URL 的并发加载合并为一个任务
-    private var inFlight: [URL: Task<UIImage?, Never>] = [:]
+    private var inFlight: [URL: Task<ImageBox, Never>] = [:]
 
     private init() {
         memory.totalCostLimit = 64 * 1024 * 1024
@@ -73,29 +73,49 @@ final class PosterImageLoader {
             return cached
         }
         if let running = inFlight[url] {
-            return await running.value
+            return await running.value.image
         }
 
-        // 用非结构化 Task 执行加载：视图消失只会取消等待，下载本身继续并写入缓存，
-        // 列表来回滚动时不会反复重新下载
-        let task = Task { () -> UIImage? in
+        // 用分离的 Task 在后台线程读取、下载并解码：解码放在主线程会让海报墙滚动掉帧。
+        // 视图消失只会取消等待，加载本身继续并写入缓存，列表来回滚动时不会反复重新下载。
+        let task = Task.detached(priority: .userInitiated) { [disk] () -> ImageBox in
             var data = await disk.data(for: url)
-            if data == nil {
-                data = await download(url)
+            if data == nil, let downloaded = await Self.download(url) {
+                // 确认能解码后才写入磁盘，避免把错误页缓存成海报
+                if Self.decode(downloaded) != nil {
+                    await disk.store(downloaded, for: url)
+                    data = downloaded
+                }
             }
-            guard let data else { return nil }
-            return UIImage(data: data)
+            guard let data else { return ImageBox(nil) }
+            return ImageBox(Self.decode(data))
         }
         inFlight[url] = task
 
-        let loaded = await task.value
+        let box = await task.value
         if inFlight[url] == task {
             inFlight[url] = nil
         }
+        let loaded = box.image
         if let loaded {
             memory.setObject(loaded, forKey: url.absoluteString as NSString, cost: Self.cost(of: loaded))
         }
         return loaded
+    }
+
+    /// 把后台线程解码好的图片带回主线程（UIImage 不是 Sendable，但这里只做一次交接，没有并发访问）。
+    private final class ImageBox: @unchecked Sendable {
+        let image: UIImage?
+
+        init(_ image: UIImage?) {
+            self.image = image
+        }
+    }
+
+    nonisolated private static func decode(_ data: Data) -> UIImage? {
+        // preparingForDisplay 强制立即解码，避免图片第一次上屏时在渲染线程里解码
+        guard let image = UIImage(data: data) else { return nil }
+        return image.preparingForDisplay() ?? image
     }
 
     func cacheBytes() async -> Int64 {
@@ -107,14 +127,8 @@ final class PosterImageLoader {
         await disk.removeAll()
     }
 
-    /// 下载并确认可解码后才写入磁盘，避免把错误页缓存成海报。
-    private func download(_ url: URL) async -> Data? {
-        guard let data = (try? await URLSession.shared.data(from: url))?.0,
-              UIImage(data: data) != nil else {
-            return nil
-        }
-        await disk.store(data, for: url)
-        return data
+    nonisolated private static func download(_ url: URL) async -> Data? {
+        (try? await URLSession.shared.data(from: url))?.0
     }
 
     private static func cost(of image: UIImage) -> Int {

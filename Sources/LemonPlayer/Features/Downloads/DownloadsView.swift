@@ -3,8 +3,9 @@ import LemonDownloads
 import LemonGuangya
 
 struct DownloadsView: View {
+    @Environment(SessionStore.self) private var session
     @State private var model: DownloadsViewModel?
-    @State private var playing: GuangyaFile?
+    @State private var playing: PlaybackQueue?
 
     var body: some View {
         Group {
@@ -15,14 +16,30 @@ struct DownloadsView: View {
             }
         }
         .navigationTitle("下载")
-        .navigationDestination(item: $playing) { file in
-            PlayerView(file: file)
-        }
+        .playerPresentation(queue: $playing)
         .task {
             guard model == nil else { return }
-            let created = DownloadsViewModel()
+            let created = DownloadsViewModel(session: session)
             model = created
             await created.start()
+        }
+        .overlay(alignment: .bottom) {
+            if let notice = model?.notice {
+                Text(notice)
+                    .font(.footnote)
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.horizontal)
+                    .padding(.bottom, 16)
+                    .task(id: notice) {
+                        try? await Task.sleep(for: .seconds(4))
+                        if !Task.isCancelled {
+                            model?.dismissNotice()
+                        }
+                    }
+            }
         }
     }
 
@@ -64,9 +81,9 @@ struct DownloadsView: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
+                    // 发布名往往很长：允许两行，而不是截掉中间的集数
                     Text(record.fileName)
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                        .lineLimit(2)
                     Spacer()
                     HStack(spacing: 4) {
                         Circle()
@@ -103,17 +120,22 @@ struct DownloadsView: View {
                     case .downloading:
                         action("pause.circle", "暂停") { model.pause(record) }
                     case .paused, .failed:
-                        action("play.circle", "继续") { model.resume(record) }
-                    case .queued:
-                        action("xmark.circle", "取消") { model.cancel(record) }
+                        action("play.circle", record.needsNewURL ? "重新获取地址并下载" : "继续") { model.resume(record) }
+                    case .queued, .cancelled:
+                        EmptyView()
                     case .completed:
                         action("play.circle.fill", "播放") {
-                            playing = GuangyaFile(
-                                id: record.id,
-                                parentID: record.parentID,
-                                name: record.fileName,
-                                size: record.totalBytes,
-                                kind: .video
+                            playing = PlaybackQueue(
+                                files: [
+                                    GuangyaFile(
+                                        id: record.id,
+                                        parentID: record.parentID,
+                                        name: record.fileName,
+                                        size: record.totalBytes,
+                                        kind: .video
+                                    )
+                                ],
+                                startIndex: 0
                             )
                         }
                     default:

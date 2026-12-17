@@ -115,6 +115,17 @@ public protocol PlaybackEngine: AnyObject {
     func removeExternalSubtitles()
 }
 
+/// 播放速度档位（播放页面板与文档共用同一份）。
+public enum PlaybackRates {
+    public static let options: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 2, 3]
+    public static let `default`: Float = 1
+
+    /// 面板显示用的文本，如 "1.5x"。
+    public static func label(_ rate: Float) -> String {
+        String(format: "%gx", rate)
+    }
+}
+
 /// 播放错误（对外统一）。
 public enum PlaybackError: Error, Equatable, Sendable {
     case unsupportedFormat

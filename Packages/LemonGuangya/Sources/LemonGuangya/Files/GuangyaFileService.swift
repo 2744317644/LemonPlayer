@@ -69,20 +69,26 @@ public struct GuangyaFileService: Sendable {
     public struct MediaScanResult: Sendable {
         public let folders: [GuangyaFile]
         public let files: [GuangyaFile]
+        /// 枚举失败（网络错误等，不含取消与鉴权失败）的目录数；大于 0 说明结果不完整。
+        public let failedFolderCount: Int
 
-        public init(folders: [GuangyaFile], files: [GuangyaFile]) {
+        public init(folders: [GuangyaFile], files: [GuangyaFile], failedFolderCount: Int = 0) {
             self.folders = folders
             self.files = files
+            self.failedFolderCount = failedFolderCount
         }
 
         public var videos: [GuangyaFile] {
             files.filter { $0.kind == .video }
         }
+
+        public var isComplete: Bool { failedFolderCount == 0 }
     }
 
     /// 递归扫描全盘：返回目录树节点 + 文件（媒体库刮削用）。
     /// - Parameter isExtrasFolder: 判断子目录是否为附属目录（特典/字幕/字体/画质副本等）。
     ///   父目录里已经有视频时，这类子目录不再扫描；其他子目录（其他番剧、第二季、OVA 等）照常扫描。
+    /// 单个目录请求失败不会抛出，计入 `failedFolderCount`，由调用方决定是否用这份不完整的结果。
     public func listAllMedia(
         pageSize: Int = 100,
         maxPages: Int = 30,
@@ -91,8 +97,36 @@ public struct GuangyaFileService: Sendable {
         isExtrasFolder: @Sendable (String) -> Bool = { _ in false },
         accessToken: String
     ) async throws -> MediaScanResult {
+        try await Self.walk(
+            pageSize: pageSize,
+            maxPages: maxPages,
+            maxFolders: maxFolders,
+            maxFiles: maxFiles,
+            isExtrasFolder: isExtrasFolder
+        ) { parent, page in
+            try await self.listFiles(
+                parentID: parent,
+                page: page,
+                pageSize: pageSize,
+                orderBy: 3,
+                sortType: 0,
+                accessToken: accessToken
+            )
+        }
+    }
+
+    /// 遍历算法与网络解耦（`list` 取某一目录的第 `page` 页），便于单测失败目录的处理。
+    static func walk(
+        pageSize: Int,
+        maxPages: Int,
+        maxFolders: Int,
+        maxFiles: Int,
+        isExtrasFolder: @Sendable (String) -> Bool,
+        list: @Sendable (String, Int) async throws -> FileListPage
+    ) async throws -> MediaScanResult {
         var folders: [GuangyaFile] = []
         var files: [GuangyaFile] = []
+        var failedFolderCount = 0
         var queue: [String] = [""]
         var visited = Set<String>()
 
@@ -103,23 +137,19 @@ public struct GuangyaFileService: Sendable {
 
             var page = 0
             var items: [GuangyaFile] = []
+            var failed = false
             while page < maxPages {
                 let current: FileListPage
                 do {
-                    current = try await listFiles(
-                        parentID: parent,
-                        page: page,
-                        pageSize: pageSize,
-                        orderBy: 3,
-                        sortType: 0,
-                        accessToken: accessToken
-                    )
+                    current = try await list(parent, page)
                 } catch let error as GuangyaError where error.isAuthFailure {
                     // token 失效必须上抛：吞掉会让空结果覆盖已有媒体库，也跳过了自动刷新重试
                     throw error
                 } catch is CancellationError {
                     throw CancellationError()
                 } catch {
+                    // 网络抖动等：该目录按「已拿到的部分」处理，并记一次失败
+                    failed = true
                     break
                 }
 
@@ -127,6 +157,7 @@ public struct GuangyaFileService: Sendable {
                 if current.items.count < pageSize || files.count >= maxFiles { break }
                 page += 1
             }
+            if failed { failedFolderCount += 1 }
 
             // 目录下已经有视频：它的附属子目录（特典/映像/字幕/画质副本等）不再向下扫描
             for folder in Self.subfoldersToScan(in: items, isExtrasFolder: isExtrasFolder)
@@ -138,7 +169,7 @@ public struct GuangyaFileService: Sendable {
                 files.append(item)
             }
         }
-        return MediaScanResult(folders: folders, files: files)
+        return MediaScanResult(folders: folders, files: files, failedFolderCount: failedFolderCount)
     }
 
     /// 扫描到一个目录时，决定继续进入哪些子目录：

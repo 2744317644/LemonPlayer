@@ -3,6 +3,7 @@ import Observation
 import LemonCore
 import LemonDownloads
 import LemonGuangya
+import LemonMedia
 
 /// 目录浏览状态机：分页、面包屑、排序、错误重试。
 @MainActor
@@ -54,12 +55,35 @@ final class BrowseViewModel {
         }
     }
 
+    /// 「下载」点击后的结果，界面据此给出不同提示。
+    enum DownloadFeedback: Equatable {
+        case enqueued
+        case resumed
+        case alreadyDownloading
+        case alreadyCompleted
+        case failed
+    }
+
+    /// 一个目录已经加载好的列表（返回上一级 / 面包屑跳转时直接复用，不再清空重载）。
+    private struct CachedListing {
+        var items: [GuangyaFile]
+        var page: Int
+        var hasMore: Bool
+        var failedToLoadMore = false
+        /// 离开目录时最上面可见的文件，回来时恢复滚动位置
+        var anchor: String?
+    }
+
     private(set) var items: [GuangyaFile] = []
     private(set) var phase: Phase = .idle
     private(set) var crumbs: [Crumb] = [Crumb(id: "", name: "根目录")]
     private(set) var sort: SortOption = .timeDescending
     private(set) var hasMore = false
     private(set) var isLoadingMore = false
+    /// 翻页失败：保留「加载更多」入口，由用户重试
+    private(set) var loadMoreFailed = false
+    /// 搜索时正在把剩余分页取完（搜索只覆盖已加载的文件）
+    private(set) var isSearchingAllPages = false
     var searchText = ""
 
     private let session: SessionStore
@@ -67,7 +91,9 @@ final class BrowseViewModel {
     private let pageSize = 100
     private var page = 0
     /// 每次 reload 递增；旧目录/旧排序的迟到响应据此丢弃，避免翻页错位或混入别的目录。
-    @ObservationIgnored private var loadGeneration = 0
+    private var loadGeneration = 0
+    private var listingCache: [String: CachedListing] = [:]
+    private var isEntering = false
 
     init(session: SessionStore) {
         self.session = session
@@ -92,6 +118,7 @@ final class BrowseViewModel {
         phase = .loading
         page = 0
         hasMore = false
+        loadMoreFailed = false
         loadGeneration += 1
         let generation = loadGeneration
         do {
@@ -100,6 +127,11 @@ final class BrowseViewModel {
             items = result.items
             hasMore = result.hasMore(pageSize: pageSize, accumulated: result.items.count)
             phase = .loaded
+            cacheCurrentListing()
+        } catch is CancellationError {
+            // 切换 Tab 等原因取消了请求：这不是错误，保持现有内容，回来时再刷新
+            guard generation == loadGeneration else { return }
+            phase = items.isEmpty ? .idle : .loaded
         } catch {
             guard generation == loadGeneration else { return }
             let lemon = LemonError.wrap(error)
@@ -121,72 +153,152 @@ final class BrowseViewModel {
             page = nextPage
             items.append(contentsOf: result.items)
             hasMore = result.hasMore(pageSize: pageSize, accumulated: items.count)
+            loadMoreFailed = false
+            cacheCurrentListing()
+        } catch is CancellationError {
+            return
         } catch {
             guard generation == loadGeneration else { return }
-            // 加载更多失败不打断已加载内容，仅停止继续加载
-            hasMore = false
+            // 加载更多失败不打断已加载内容：保留翻页入口，用户可以重试
+            loadMoreFailed = true
+        }
+    }
+
+    /// 搜索只过滤已加载的文件：目录超过一页时自动把剩余分页取完，后面的文件也能被搜到。
+    func loadRemainingPagesForSearch() async {
+        guard hasMore, !isLoadingMore, !isSearchingAllPages else { return }
+        isSearchingAllPages = true
+        defer { isSearchingAllPages = false }
+        while hasMore {
+            let generation = loadGeneration
+            await loadMore()
+            // 目录变了、或者翻页失败：停止，界面上仍有重试入口
+            if generation != loadGeneration || loadMoreFailed { break }
         }
     }
 
     func changeSort(_ option: SortOption) async {
         guard option != sort else { return }
         sort = option
+        listingCache.removeAll()
         await reload()
     }
 
     func enter(_ folder: GuangyaFile) async {
-        guard folder.isFolder else { return }
+        guard folder.isFolder, !isEntering else { return }
+        // 快速连点同一个文件夹：不重复压栈
+        guard folder.id != currentFolderID else { return }
+        rememberCurrentAnchor()
+        isEntering = true
+        defer { isEntering = false }
         crumbs.append(Crumb(id: folder.id, name: folder.name))
-        items = []
-        await reload()
+        await show(folderID: folder.id)
     }
 
     func goUp() async {
         guard canGoUp else { return }
+        rememberCurrentAnchor()
         crumbs.removeLast()
-        items = []
-        await reload()
+        await show(folderID: currentFolderID)
     }
 
     func jump(to crumb: Crumb) async {
         guard let index = crumbs.firstIndex(of: crumb), index != crumbs.count - 1 else { return }
+        rememberCurrentAnchor()
         crumbs.removeSubrange((index + 1)...)
-        items = []
-        await reload()
+        await show(folderID: currentFolderID)
     }
 
     /// 从媒体库「在网盘中查看」跳转：不知道完整的上级路径，面包屑按「根目录 → 目标目录」展示。
     func navigate(toFolderID folderID: String, name: String) async {
         loadGeneration += 1
+        listingCache.removeAll()
         crumbs = [Crumb(id: "", name: "根目录"), Crumb(id: folderID, name: name)]
+        items = []
         await reload()
     }
 
-    /// 加入下载队列；返回是否成功（界面据此给出提示）。
-    @discardableResult
-    func download(_ file: GuangyaFile) async -> Bool {
-        guard file.isPlayable else { return false }
+    /// 打开一个目录：优先用缓存（立即出现、保留上次的滚动位置），没有缓存才请求。
+    private func show(folderID: String) async {
+        if let cached = listingCache[cacheKey(folderID)] {
+            loadGeneration += 1
+            items = cached.items
+            page = cached.page
+            hasMore = cached.hasMore
+            loadMoreFailed = cached.failedToLoadMore
+            phase = .loaded
+            return
+        }
+        items = []
+        await reload()
+    }
+
+    /// 返回某个目录时应该恢复到的滚动位置（最上面可见的文件）。
+    func restoredAnchor(for folderID: String) -> String? {
+        listingCache[cacheKey(folderID)]?.anchor
+    }
+
+    /// 记录当前目录最上面可见的文件；离开目录后再回来时恢复。
+    func rememberAnchor(_ fileID: String?) {
+        guard let fileID, !currentFolderID.isEmpty else { return }
+        listingCache[cacheKey(currentFolderID)]?.anchor = fileID
+    }
+
+    private func rememberCurrentAnchor() {
+        // anchor 在视图滚动时已经写进缓存，这里只需要把列表保存下来
+        cacheCurrentListing()
+    }
+
+    private func cacheCurrentListing() {
+        guard !currentFolderID.isEmpty else { return }
+        let key = cacheKey(currentFolderID)
+        let anchor = listingCache[key]?.anchor
+        listingCache[key] = CachedListing(
+            items: items,
+            page: page,
+            hasMore: hasMore,
+            failedToLoadMore: loadMoreFailed,
+            anchor: anchor
+        )
+        // 最多缓存 30 个目录
+        if listingCache.count > 30, let oldest = listingCache.keys.first {
+            listingCache[oldest] = nil
+        }
+    }
+
+    private func cacheKey(_ folderID: String) -> String {
+        "\(folderID)#\(sort.rawValue)"
+    }
+
+    /// 加入下载队列；返回结果供界面提示（已存在 / 已完成 / 已继续不能都提示「已加入队列」）。
+    func download(_ file: GuangyaFile) async -> DownloadFeedback {
+        guard file.isPlayable else { return .failed }
         do {
             let link = try await session.authorized { token in
                 try await service.playbackURL(fileID: file.id, accessToken: token)
             }
-            await DownloadManager.shared.enqueue(
+            let result = await DownloadManager.shared.enqueue(
                 fileID: file.id,
                 fileName: file.name,
                 parentID: file.parentID,
                 url: link.url,
                 headers: link.headers
             )
-            return true
+            switch result {
+            case .enqueued: return .enqueued
+            case .resumed: return .resumed
+            case .alreadyDownloading: return .alreadyDownloading
+            case .alreadyCompleted: return .alreadyCompleted
+            }
         } catch {
             let lemon = LemonError.wrap(error)
             await DiagnosticsCenter.shared.log(lemon, category: "download")
-            return false
+            return .failed
         }
     }
 
     private func fetch(page: Int) async throws -> FileListPage {
-        return try await session.authorized { token in
+        try await session.authorized { token in
             try await service.listFiles(
                 parentID: currentFolderID,
                 page: page,
@@ -196,12 +308,5 @@ final class BrowseViewModel {
                 accessToken: token
             )
         }
-    }
-
-    private func message(for error: Error) -> String {
-        if let error = error as? GuangyaError {
-            return error.localizedDescription
-        }
-        return error.localizedDescription
     }
 }

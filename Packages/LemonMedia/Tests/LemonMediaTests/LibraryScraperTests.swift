@@ -63,9 +63,11 @@ final class LibraryScraperTests: XCTestCase {
                 episodeTitles: [1: "第一次见面", 2: "第二集标题"]
             )
         }
-        XCTAssertEqual(series[0].episodes[0].displayName, "第一次见面")
-        XCTAssertEqual(series[0].episodes[1].displayName, "第二集标题")
+        // 带集号的分集标题，方便按集数查找
+        XCTAssertEqual(series[0].episodes[0].displayName, "第1话 第一次见面")
+        XCTAssertEqual(series[0].episodes[1].displayName, "第2话 第二集标题")
         XCTAssertEqual(series[0].episodes[2].displayName, "第3话")
+        XCTAssertEqual(series[0].episodes[0].shortDisplayName, "第一次见面")
     }
 
     /// NCOP/NCED/OP/ED/SP 这类文件不应该算正片。
@@ -159,5 +161,48 @@ final class LibraryScraperTests: XCTestCase {
         XCTAssertEqual(match.year, 1995)
         XCTAssertEqual(match.score, 8.7)
         XCTAssertEqual(match.titles[1], "使徒袭来")
+    }
+
+    /// 同一个扁平目录里直接放了多部番剧：不能因为同目录就合并成一部。
+    func testFlatFolderSplitsByFileTitle() {
+        let files = [
+            VideoFile(id: "1", name: "Show A - 01.mkv", parentID: "flat", seriesFolderID: "flat", seriesFolderName: "番剧"),
+            VideoFile(id: "2", name: "Show A - 02.mkv", parentID: "flat", seriesFolderID: "flat", seriesFolderName: "番剧"),
+            VideoFile(id: "3", name: "[Group][Show B][01][1080p].mkv", parentID: "flat", seriesFolderID: "flat", seriesFolderName: "番剧"),
+            VideoFile(id: "4", name: "[Group][Show B][02][1080p].mkv", parentID: "flat", seriesFolderID: "flat", seriesFolderName: "番剧")
+        ]
+        let groups = LibraryScraper.group(files)
+        XCTAssertEqual(groups.count, 2)
+        XCTAssertEqual(groups.map(\.title).sorted(), ["Show A", "Show B"])
+        XCTAssertTrue(groups.allSatisfy { $0.files.count == 2 })
+        // id 互不相同且稳定
+        XCTAssertEqual(Set(groups.map(\.key)).count, 2)
+    }
+
+    /// 命名不太一致的一季（某个文件只有 1 个）不能被拆散。
+    func testFlatFolderKeepsInconsistentSingleShow() {
+        let files = [
+            VideoFile(id: "1", name: "Show - 01.mkv", parentID: "flat", seriesFolderID: "flat", seriesFolderName: "Show"),
+            VideoFile(id: "2", name: "Show - 02.mkv", parentID: "flat", seriesFolderID: "flat", seriesFolderName: "Show"),
+            VideoFile(id: "3", name: "[Other] Show - 03.mkv", parentID: "flat", seriesFolderID: "flat", seriesFolderName: "Show")
+        ]
+        let groups = LibraryScraper.group(files)
+        XCTAssertEqual(groups.count, 1)
+        XCTAssertEqual(groups[0].title, "Show")
+    }
+
+    /// 扁平目录里全是电影：标题不同就是不同作品。
+    func testFlatFolderOfMoviesSplits() {
+        let files = [
+            VideoFile(id: "1", name: "你的名字 (2016).mkv", parentID: "movies", seriesFolderID: "movies", seriesFolderName: "剧场版"),
+            VideoFile(id: "2", name: "天气之子 (2019).mkv", parentID: "movies", seriesFolderID: "movies", seriesFolderName: "剧场版")
+        ]
+        let groups = LibraryScraper.group(files)
+        XCTAssertEqual(groups.map(\.title).sorted(), ["你的名字", "天气之子"])
+    }
+
+    func testFileTitleStripsReleaseNoise() {
+        XCTAssertEqual(LibraryScraper.titleKey("[DBD-Raws][孤独摇滚！][01][1080P].mkv"), "孤独摇滚")
+        XCTAssertEqual(LibraryScraper.titleKey("[Nekomoe kissaten] Sousou no Frieren - 02 [1080p][CHS].mkv"), "sousounofrieren")
     }
 }

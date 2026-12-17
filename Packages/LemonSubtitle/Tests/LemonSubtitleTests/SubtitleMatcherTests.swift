@@ -9,6 +9,13 @@ final class SubtitleMatcherTests: XCTestCase {
         XCTAssertEqual(SubtitleMatcher.episodeNumber(in: "[Group] 动漫 - 12v2 [BDRip].mkv"), 12)
     }
 
+    /// 编码/规格里的数字不是集号。
+    func testCodecNumbersAreNotEpisodes() {
+        XCTAssertNil(SubtitleMatcher.episodeNumber(in: "Show.x265.1080p.mkv"))
+        XCTAssertNil(SubtitleMatcher.episodeNumber(in: "Show.h264.10bit.mkv"))
+        XCTAssertEqual(SubtitleMatcher.episodeNumber(in: "Show 10bit 01.mkv"), 1)
+    }
+
     func testNormalizationRemovesNoise() {
         let base = SubtitleMatcher.normalizedBase("[Nekomoe kissaten] Sousou no Frieren - 01 [1080p][CHS].ass")
         XCTAssertFalse(base.contains("1080"))

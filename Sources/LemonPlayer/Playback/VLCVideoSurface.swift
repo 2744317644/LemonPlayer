@@ -15,6 +15,11 @@ struct VLCVideoSurface: UIViewRepresentable {
         return view
     }
 
-    func updateUIView(_ uiView: UIView, context: Context) {}
+    func updateUIView(_ uiView: UIView, context: Context) {
+        // 视图身份没变但换了引擎时（切集后未重建视图），把新播放器的画面接到现有视图上
+        if engine.boundRenderView !== uiView {
+            engine.attachRenderSurface(uiView)
+        }
+    }
 }
 #endif

@@ -11,6 +11,13 @@ final class NowPlayingController {
     var onPlay: (() -> Void)?
     var onPause: (() -> Void)?
     var onSeek: ((TimeInterval) -> Void)?
+    /// 快进/快退的相对偏移（秒）：锁屏的 ±10 秒按钮、耳机线控。
+    var onSkip: ((TimeInterval) -> Void)?
+    /// 切换到下一集 / 上一集；返回 false 表示没有可切换的剧集（命令按失败处理）。
+    var onNextTrack: (() -> Bool)?
+    var onPreviousTrack: (() -> Bool)?
+    /// 快进/快退的步长（秒）。
+    let skipInterval: TimeInterval = 10
 
     func configure() {
         guard !configured else { return }
@@ -41,6 +48,25 @@ final class NowPlayingController {
             }
             self.onSeek?(event.positionTime)
             return .success
+        }
+
+        // 锁屏 / 控制中心的快进快退按钮（没有注册时锁屏上不显示这两个按钮）
+        center.skipForwardCommand.preferredIntervals = [NSNumber(value: skipInterval)]
+        center.skipForwardCommand.addTarget { [weak self] _ in
+            self?.onSkip?(self?.skipInterval ?? 10)
+            return .success
+        }
+        center.skipBackwardCommand.preferredIntervals = [NSNumber(value: skipInterval)]
+        center.skipBackwardCommand.addTarget { [weak self] _ in
+            self?.onSkip?(-(self?.skipInterval ?? 10))
+            return .success
+        }
+        // 耳机的「下一曲 / 上一曲」手势切换剧集
+        center.nextTrackCommand.addTarget { [weak self] _ in
+            (self?.onNextTrack?() ?? false) ? .success : .commandFailed
+        }
+        center.previousTrackCommand.addTarget { [weak self] _ in
+            (self?.onPreviousTrack?() ?? false) ? .success : .commandFailed
         }
     }
 

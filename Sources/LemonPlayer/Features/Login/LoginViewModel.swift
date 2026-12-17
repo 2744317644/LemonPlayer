@@ -100,6 +100,10 @@ final class LoginViewModel {
                     consecutiveFailures = 0
                     lastError = nil
                     interval = baseInterval
+                case .slowDown:
+                    // 服务端要求放慢轮询：延长间隔后继续，不算失败
+                    consecutiveFailures = 0
+                    interval = min(interval + baseInterval, baseInterval * 4)
                 case .authorized(let bundle):
                     Task { await DiagnosticsCenter.shared.log(.info, "auth", "扫码授权成功") }
                     phase = .success
@@ -134,6 +138,16 @@ final class LoginViewModel {
             }
         }
 
+        // 到期前刚扫的码：授权结果会在有效期结束之后才回来。先补查一次再换码，
+        // 否则用户在第 119 秒扫码、第 121 秒回到 App 时看到的是一张新码，刚才扫的已作废。
+        try? await Task.sleep(for: .seconds(baseInterval))
+        guard !Task.isCancelled, generation == pollGeneration else { return }
+        if case .authorized(let bundle) = try? await auth.poll(deviceCode: code.deviceCode) {
+            Task { await DiagnosticsCenter.shared.log(.info, "auth", "扫码授权成功（有效期临界点补查）") }
+            phase = .success
+            await onAuthorized(bundle)
+            return
+        }
         await refreshCode(generation: generation)
     }
 
