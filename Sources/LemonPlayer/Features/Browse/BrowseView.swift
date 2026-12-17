@@ -46,9 +46,8 @@ private struct BrowseContent: View {
         VStack(spacing: 0) {
             searchField
 
-            if model.crumbs.count > 1 {
-                breadcrumbs
-            }
+            // 根目录也显示面包屑（只有「根目录」一项），和进入子目录后保持一致
+            breadcrumbs
 
             if !NetworkMonitor.shared.isConnected, model.items.isEmpty {
                 // 断网时直接提示，而不是等请求超时（最长 20 秒）后才报错
@@ -187,6 +186,12 @@ private struct BrowseContent: View {
                         Label("返回上一级", systemImage: "chevron.backward")
                             .foregroundStyle(.secondary)
                     }
+                    .listRowInsets(EdgeInsets(
+                        top: 2,
+                        leading: AppSpacing.l,
+                        bottom: 2,
+                        trailing: AppSpacing.l
+                    ))
                 }
 
                 ForEach(model.visibleItems) { file in
@@ -281,6 +286,14 @@ private struct BrowseContent: View {
                                 : (model.hasMore ? "还有文件没加载完，稍后再试" : "换个关键词试试")
                         )
                     )
+                    // 空状态：不画自己的分割线，行内边距与上一行一致，上下两条分割线长度才相同
+                    .listRowInsets(EdgeInsets(
+                        top: 0,
+                        leading: AppSpacing.l,
+                        bottom: 0,
+                        trailing: AppSpacing.l
+                    ))
+                    .listRowSeparator(.hidden)
                 }
         }
         .scrollDismissesKeyboard(.immediately)

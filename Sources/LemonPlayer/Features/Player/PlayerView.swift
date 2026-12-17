@@ -288,10 +288,8 @@ private struct PlayerContent: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, AppSpacing.l)
                         .padding(.vertical, AppSpacing.m)
-                        .background(
-                            .black.opacity(0.55),
-                            in: RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous)
-                        )
+                        // 手势提示用液态玻璃
+                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous))
                         .transition(.opacity)
                         .animation(.easeOut(duration: 0.15), value: hud)
                     }
@@ -393,7 +391,7 @@ private struct PlayerContent: View {
                         .font(.title3)
                         .foregroundStyle(.white.opacity(0.9))
                         .frame(width: 44, height: 44)
-                        .background(.black.opacity(0.4), in: Circle())
+                        .glassEffect(.regular.interactive(), in: Circle())
                 }
                 .accessibilityLabel("解锁屏幕")
                 .padding(.leading, 18)
@@ -414,7 +412,7 @@ private struct PlayerContent: View {
                         .font(.title3)
                         .foregroundStyle(.white)
                         .frame(width: 44, height: 44)
-                        .background(.black.opacity(0.35), in: Circle())
+                        .glassEffect(.regular.interactive(), in: Circle())
                 }
                 .accessibilityLabel("返回")
                 Spacer()
@@ -451,8 +449,8 @@ private struct PlayerContent: View {
             }
             .frame(maxWidth: 360)
         }
-        .padding(20)
-        .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .padding(AppSpacing.l + AppSpacing.xs)
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous))
     }
 
     private var gestureLayer: some View {
@@ -532,10 +530,7 @@ private struct PlayerContent: View {
         .foregroundStyle(.white)
         .padding(.horizontal, AppSpacing.l)
         .padding(.vertical, AppSpacing.m)
-        .background(
-            .black.opacity(0.6),
-            in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
-        )
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
         .offset(y: -64)
     }
 
@@ -711,7 +706,7 @@ private struct PlayerContent: View {
                     .font(.title3)
                     .foregroundStyle(.white.opacity(0.85))
                     .frame(width: 40, height: 40)
-                    .background(.black.opacity(0.28), in: Circle())
+                    .glassEffect(.regular.interactive(), in: Circle())
             }
             .accessibilityLabel("锁定屏幕")
 
@@ -723,7 +718,7 @@ private struct PlayerContent: View {
                         .font(.title3)
                         .foregroundStyle(.white.opacity(0.85))
                         .frame(width: 40, height: 40)
-                        .background(.black.opacity(0.28), in: Circle())
+                        .glassEffect(.regular.interactive(), in: Circle())
                 }
                 .accessibilityLabel("选集")
             }
@@ -789,14 +784,13 @@ private struct PlayerContent: View {
                 .font(.system(size: 40))
                 .foregroundStyle(.white)
                 .frame(width: 84, height: 84)
-                .background(.black.opacity(0.35))
-                .clipShape(Circle())
+                .glassEffect(.regular.interactive(), in: Circle())
         }
         .accessibilityLabel(model.isPlaying ? "暂停" : "播放")
     }
 
-    /// 底部控制区（从上到下）：提示文字 → 主行按钮 → 次行按钮 → 时间与进度条。
-    /// 进度条放在最下面，紧贴底边；按钮行的高度不会把它顶高。
+    /// 底部控制区（从上到下）：提示文字 → 一行按钮（液态玻璃）→ 时间与进度条。
+    /// 上一集 / 快退 / 播放暂停 / 快进 / 下一集，右边是更小的倍速 / 音轨 / 字幕 / 字幕设置。
     private var bottomBar: some View {
         VStack(spacing: AppSpacing.s) {
             if let notice = model.subtitleNotice {
@@ -818,8 +812,7 @@ private struct PlayerContent: View {
                     .multilineTextAlignment(.center)
             }
 
-            // 主行：上一集 / 快退 / 播放暂停 / 快进 / 下一集
-            HStack(spacing: AppSpacing.xl) {
+            HStack(spacing: AppSpacing.s) {
                 controlButton("backward.end.fill", "上一集", enabled: hasPreviousEpisode) {
                     onPreviousEpisode()
                     scheduleHide()
@@ -834,8 +827,8 @@ private struct PlayerContent: View {
                     scheduleHide()
                 } label: {
                     Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 32, weight: .medium))
-                        .frame(width: 48, height: 48)
+                        .font(.system(size: 26, weight: .semibold))
+                        .frame(width: 52, height: 52)
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel(model.isPlaying ? "暂停" : "播放")
@@ -848,33 +841,32 @@ private struct PlayerContent: View {
                     onNextEpisode()
                     scheduleHide()
                 }
-            }
-            .foregroundStyle(.white)
 
-            // 次行：倍速 / 音轨 / 字幕 / 字幕设置（小图标 + 文字）
-            HStack(spacing: AppSpacing.xl) {
-                secondaryButton(
-                    "speedometer",
-                    PlaybackRates.label(model.rate),
-                    accessibility: "播放速度"
-                ) {
-                    openPanel(.speed)
-                }
-                secondaryButton("waveform", "音轨", accessibility: "音轨") {
+                // 主操作与次级操作之间的一条细分隔
+                Rectangle()
+                    .fill(.white.opacity(0.3))
+                    .frame(width: 1, height: 20)
+                    .padding(.horizontal, AppSpacing.xs)
+
+                rateButton
+                secondaryButton("waveform", "音轨") {
                     openPanel(.audio)
                 }
                 secondaryButton(
                     model.attachedSubtitleName == nil ? "captions.bubble" : "captions.bubble.fill",
-                    "字幕",
-                    accessibility: "字幕"
+                    "字幕"
                 ) {
                     openPanel(.subtitles)
                 }
-                secondaryButton("textformat.size", "字幕设置", accessibility: "字幕设置") {
+                secondaryButton("textformat.size", "字幕设置") {
                     openPanel(.style)
                 }
             }
             .foregroundStyle(.white)
+            .padding(.horizontal, AppSpacing.m)
+            .padding(.vertical, AppSpacing.xs)
+            // 整条按钮栏是一块液态玻璃胶囊
+            .glassEffect(.regular.interactive(), in: Capsule())
 
             // 时间与进度条：紧贴底边
             HStack(spacing: AppSpacing.m) {
@@ -915,7 +907,7 @@ private struct PlayerContent: View {
         .padding(.bottom, AppSpacing.xs)
     }
 
-    /// 主行按钮：24pt 图标，可点区域 44pt。
+    /// 主操作按钮：22pt 图标，可点区域 44pt。
     private func controlButton(
         _ symbol: String,
         _ accessibility: String,
@@ -924,7 +916,7 @@ private struct PlayerContent: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 24, weight: .medium))
+                .font(.system(size: 22, weight: .medium))
                 .frame(width: 44, height: 44)
                 .contentShape(Rectangle())
         }
@@ -933,25 +925,32 @@ private struct PlayerContent: View {
         .accessibilityLabel(accessibility)
     }
 
-    /// 次行按钮：小图标 + 文字标签。
+    /// 次级按钮：只有图标，比主操作按钮小一号。
     private func secondaryButton(
         _ symbol: String,
-        _ text: String,
-        accessibility: String,
+        _ accessibility: String,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            VStack(spacing: 2) {
-                Image(systemName: symbol)
-                    .font(.system(size: 17, weight: .medium))
-                Text(text)
-                    .font(.caption2)
-                    .lineLimit(1)
-            }
-            .frame(minWidth: 48, minHeight: 40)
-            .contentShape(Rectangle())
+            Image(systemName: symbol)
+                .font(.system(size: 17, weight: .medium))
+                .frame(minWidth: 38, minHeight: 44)
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(accessibility)
+    }
+
+    /// 倍速按钮：直接显示当前倍速（如「1.5x」）。
+    private var rateButton: some View {
+        Button {
+            openPanel(.speed)
+        } label: {
+            Text(PlaybackRates.label(model.rate))
+                .font(.caption.weight(.semibold).monospacedDigit())
+                .frame(minWidth: 34, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel("播放速度")
     }
 
     /// 面板内容放不下时（如横屏下的字幕面板）改为内部滚动，而不是把整个播放器撑大。
@@ -964,7 +963,8 @@ private struct PlayerContent: View {
         }
         .frame(width: 320, alignment: .leading)
         .padding(8)
-        .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 22))
+        // 右侧面板用液态玻璃
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous))
         .environment(\.colorScheme, .dark)
         .shadow(color: .black.opacity(0.35), radius: 24, y: 8)
     }
