@@ -288,8 +288,10 @@ private struct PlayerContent: View {
                         .foregroundStyle(.white)
                         .padding(.horizontal, AppSpacing.l)
                         .padding(.vertical, AppSpacing.m)
-                        // 手势提示用液态玻璃
-                        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous))
+                        .background(
+                            .black.opacity(0.6),
+                            in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
+                        )
                         .transition(.opacity)
                         .animation(.easeOut(duration: 0.15), value: hud)
                     }
@@ -388,10 +390,9 @@ private struct PlayerContent: View {
                     scheduleHide()
                 } label: {
                     Image(systemName: "lock.fill")
-                        .font(.title3)
+                        .font(.system(size: 26, weight: .medium))
                         .foregroundStyle(.white.opacity(0.9))
                         .frame(width: 44, height: 44)
-                        .glassEffect(.regular.interactive(), in: Circle())
                 }
                 .accessibilityLabel("解锁屏幕")
                 .padding(.leading, 18)
@@ -408,11 +409,10 @@ private struct PlayerContent: View {
                 Button {
                     dismiss()
                 } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.title3)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 22, weight: .medium))
                         .foregroundStyle(.white)
                         .frame(width: 44, height: 44)
-                        .glassEffect(.regular.interactive(), in: Circle())
                 }
                 .accessibilityLabel("返回")
                 Spacer()
@@ -450,7 +450,10 @@ private struct PlayerContent: View {
             .frame(maxWidth: 360)
         }
         .padding(AppSpacing.l + AppSpacing.xs)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous))
+        .background(
+            .black.opacity(0.7),
+            in: RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous)
+        )
     }
 
     private var gestureLayer: some View {
@@ -530,8 +533,11 @@ private struct PlayerContent: View {
         .foregroundStyle(.white)
         .padding(.horizontal, AppSpacing.l)
         .padding(.vertical, AppSpacing.m)
-        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
-        .offset(y: -64)
+        .background(
+            .black.opacity(0.7),
+            in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
+        )
+        .offset(y: -96)
     }
 
     /// 双击快进/快退、调整亮度音量时短暂显示提示。
@@ -658,22 +664,14 @@ private struct PlayerContent: View {
     }
 
     private var controls: some View {
-        ZStack {
-            VStack(spacing: 0) {
-                topBar
-                Spacer()
-                if !model.isPlaying {
-                    centerPlayButton
-                }
-                Spacer()
-                bottomBar
+        VStack(spacing: 0) {
+            topBar
+            Spacer()
+            if !model.isPlaying {
+                centerPlayButton
             }
-
-            HStack {
-                sideControls
-                Spacer()
-            }
-            .padding(.leading, 18)
+            Spacer(minLength: 0)
+            bottomBar
         }
         .background(
             LinearGradient(
@@ -696,46 +694,48 @@ private struct PlayerContent: View {
         .animation(.easeInOut(duration: 0.2), value: model.isPlaying)
     }
 
-    /// 左侧竖排（VidHub）：锁屏、选集。
-    private var sideControls: some View {
-        VStack(spacing: 22) {
-            Button {
-                withAnimation { isLocked = true; showControls = false; activePanel = nil }
-            } label: {
-                Image(systemName: "lock.open")
-                    .font(.title3)
-                    .foregroundStyle(.white.opacity(0.85))
-                    .frame(width: 40, height: 40)
-                    .glassEffect(.regular.interactive(), in: Circle())
-            }
-            .accessibilityLabel("锁定屏幕")
-
-            if episodes.count > 1 {
-                Button {
-                    openPanel(.episodes)
-                } label: {
-                    Image(systemName: "list.bullet")
-                        .font(.title3)
-                        .foregroundStyle(.white.opacity(0.85))
-                        .frame(width: 40, height: 40)
-                        .glassEffect(.regular.interactive(), in: Circle())
-                }
-                .accessibilityLabel("选集")
-            }
-        }
-    }
-
+    /// 顶栏：左边是关闭 / 画面比例 / 从头播放，中间是标题，右边是截图 / 倍速
+    /// （AVPlayer 内核时还有 AirPlay 和画中画）。全部是白色图标，不带底色。
     private var topBar: some View {
         ZStack {
-            HStack(spacing: 14) {
+            HStack(spacing: AppSpacing.l) {
                 Button {
                     dismiss()
                 } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.title3)
-                        .frame(width: 32, height: 32)
+                    Image(systemName: "xmark")
+                        .font(.system(size: 22, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
                 .accessibilityLabel("返回")
+
+                Button {
+                    model.toggleFillMode()
+                    showHUD(
+                        PlayerHUD(
+                            icon: "arrow.up.left.and.arrow.down.right",
+                            text: model.isFillMode ? "画面：铺满" : "画面：保持比例"
+                        )
+                    )
+                    scheduleHide()
+                } label: {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                        .font(.system(size: 22, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("切换画面比例")
+
+                Button {
+                    model.replay()
+                    scheduleHide()
+                } label: {
+                    Image(systemName: "arrow.counterclockwise")
+                        .font(.system(size: 22, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("从头播放")
 
                 Spacer()
 
@@ -748,51 +748,67 @@ private struct PlayerContent: View {
                             model.togglePiP()
                         } label: {
                             Image(systemName: "pip")
-                                .font(.title3)
+                                .font(.system(size: 22, weight: .medium))
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
                         }
                         .accessibilityLabel("画中画")
                     }
                 }
 
                 Button {
-                    openPanel(.more)
+                    Task {
+                        await model.saveSnapshot()
+                        scheduleHide()
+                    }
                 } label: {
-                    Image(systemName: "ellipsis")
-                        .font(.title3)
-                        .frame(width: 32, height: 32)
+                    Image(systemName: "camera")
+                        .font(.system(size: 22, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
                 }
-                .accessibilityLabel("更多")
+                .accessibilityLabel("截图")
+
+                Button {
+                    openPanel(.speed)
+                } label: {
+                    Image(systemName: "speedometer")
+                        .font(.system(size: 22, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("播放速度")
             }
 
             Text(title)
                 .font(.subheadline.weight(.medium))
                 .lineLimit(1)
                 .foregroundStyle(.white.opacity(0.9))
-                .padding(.horizontal, 80)
+                .padding(.horizontal, 180)
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 18)
-        .padding(.top, 12)
+        .padding(.horizontal, AppSpacing.l)
+        .padding(.top, AppSpacing.s)
     }
 
+    /// 画面中央的播放 / 暂停按钮（暂停时显示），白色图标，不带底色。
     private var centerPlayButton: some View {
         Button {
             model.togglePlay()
             scheduleHide()
         } label: {
             Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 40))
-                .foregroundStyle(.white)
+                .font(.system(size: 44, weight: .medium))
                 .frame(width: 84, height: 84)
-                .glassEffect(.regular.interactive(), in: Circle())
+                .contentShape(Rectangle())
         }
         .accessibilityLabel(model.isPlaying ? "暂停" : "播放")
     }
 
-    /// 底部控制区（从上到下）：提示文字 → 一行按钮（液态玻璃）→ 时间与进度条。
-    /// 上一集 / 快退 / 播放暂停 / 快进 / 下一集，右边是更小的倍速 / 音轨 / 字幕 / 字幕设置。
+    /// 底部控制区（从上到下）：提示文字 → 影片信息与工具按钮 → 时间与进度条 → 锁屏 / 上一集 / 播放暂停 / 下一集 / 选集。
+    /// 全部是白色图标，不带底色。
     private var bottomBar: some View {
-        VStack(spacing: AppSpacing.s) {
+        VStack(spacing: AppSpacing.m) {
             if let notice = model.subtitleNotice {
                 Text(notice)
                     .font(.footnote)
@@ -812,68 +828,39 @@ private struct PlayerContent: View {
                     .multilineTextAlignment(.center)
             }
 
-            HStack(spacing: AppSpacing.s) {
-                controlButton("backward.end.fill", "上一集", enabled: hasPreviousEpisode) {
-                    onPreviousEpisode()
-                    scheduleHide()
-                }
-                controlButton("gobackward.10", "快退 10 秒") {
-                    seekCount += 1
-                    model.seek(to: max(0, model.currentTime - 10))
-                    scheduleHide()
-                }
-                Button {
-                    model.togglePlay()
-                    scheduleHide()
-                } label: {
-                    Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                        .font(.system(size: 26, weight: .semibold))
-                        .frame(width: 52, height: 52)
-                        .contentShape(Rectangle())
-                }
-                .accessibilityLabel(model.isPlaying ? "暂停" : "播放")
-                controlButton("goforward.10", "快进 10 秒") {
-                    seekCount += 1
-                    model.seek(to: min(model.duration, model.currentTime + 10))
-                    scheduleHide()
-                }
-                controlButton("forward.end.fill", "下一集", enabled: hasNextEpisode) {
-                    onNextEpisode()
-                    scheduleHide()
-                }
+            // 影片信息（左）与工具按钮（右）：音轨 / 字幕 / 字幕设置 / 更多
+            HStack(spacing: AppSpacing.l) {
+                Text(mediaInfo)
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.85))
+                    .lineLimit(1)
 
-                // 主操作与次级操作之间的一条细分隔
-                Rectangle()
-                    .fill(.white.opacity(0.3))
-                    .frame(width: 1, height: 20)
-                    .padding(.horizontal, AppSpacing.xs)
+                Spacer(minLength: AppSpacing.l)
 
-                rateButton
-                secondaryButton("waveform", "音轨") {
-                    openPanel(.audio)
-                }
-                secondaryButton(
-                    model.attachedSubtitleName == nil ? "captions.bubble" : "captions.bubble.fill",
-                    "字幕"
-                ) {
-                    openPanel(.subtitles)
-                }
-                secondaryButton("textformat.size", "字幕设置") {
-                    openPanel(.style)
+                HStack(spacing: AppSpacing.m) {
+                    circledButton("waveform", "音轨") {
+                        openPanel(.audio)
+                    }
+                    circledButton(
+                        model.attachedSubtitleName == nil ? "captions.bubble" : "captions.bubble.fill",
+                        "字幕"
+                    ) {
+                        openPanel(.subtitles)
+                    }
+                    circledButton("textformat.size", "字幕设置") {
+                        openPanel(.style)
+                    }
+                    circledButton("ellipsis", "更多") {
+                        openPanel(.more)
+                    }
                 }
             }
-            .foregroundStyle(.white)
-            .padding(.horizontal, AppSpacing.m)
-            .padding(.vertical, AppSpacing.xs)
-            // 整条按钮栏是一块液态玻璃胶囊
-            .glassEffect(.regular.interactive(), in: Capsule())
 
-            // 时间与进度条：紧贴底边
+            // 时间与进度条：整行宽度
             HStack(spacing: AppSpacing.m) {
-                // 按内容自适应宽度：超过 1 小时的影片显示 H:MM:SS，不会被固定宽度截断
                 Text(model.formattedPosition)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.85))
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.9))
                     .fixedSize()
 
                 PlayerProgressBar(
@@ -894,30 +881,108 @@ private struct PlayerContent: View {
                         scheduleHide()
                     }
                 )
-                .frame(height: 28)
+                .frame(height: 30)
 
                 Text(model.formattedDuration)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.85))
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.9))
                     .fixedSize()
             }
+
+            // 锁屏（左）；上一集 / 播放暂停 / 下一集（中，只有一集时是快退 / 快进 10 秒）；选集（右）
+            HStack(spacing: AppSpacing.l) {
+                Button {
+                    withAnimation { isLocked = true; showControls = false; activePanel = nil }
+                } label: {
+                    Image(systemName: "lock.open")
+                        .font(.system(size: 26, weight: .medium))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .accessibilityLabel("锁定屏幕")
+
+                Spacer()
+
+                if episodes.count > 1 {
+                    controlButton("backward.end.fill", "上一集", size: 30, enabled: hasPreviousEpisode) {
+                        onPreviousEpisode()
+                        scheduleHide()
+                    }
+                    playPauseButton
+                    controlButton("forward.end.fill", "下一集", size: 30, enabled: hasNextEpisode) {
+                        onNextEpisode()
+                        scheduleHide()
+                    }
+                } else {
+                    controlButton("gobackward.10", "快退 10 秒", size: 30) {
+                        seekCount += 1
+                        model.seek(to: max(0, model.currentTime - 10))
+                        scheduleHide()
+                    }
+                    playPauseButton
+                    controlButton("goforward.10", "快进 10 秒", size: 30) {
+                        seekCount += 1
+                        model.seek(to: min(model.duration, model.currentTime + 10))
+                        scheduleHide()
+                    }
+                }
+
+                Spacer()
+
+                if episodes.count > 1 {
+                    Button {
+                        openPanel(.episodes)
+                    } label: {
+                        Image(systemName: "list.bullet")
+                            .font(.system(size: 26, weight: .medium))
+                            .frame(width: 44, height: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .accessibilityLabel("选集")
+                } else {
+                    // 右侧留一个同样宽度的占位，中间的按钮才会居中
+                    Color.clear
+                        .frame(width: 44, height: 44)
+                }
+            }
         }
+        .foregroundStyle(.white)
         .padding(.horizontal, AppSpacing.l)
         .padding(.top, AppSpacing.s)
-        .padding(.bottom, AppSpacing.xs)
+        .padding(.bottom, AppSpacing.s)
     }
 
-    /// 主操作按钮：22pt 图标，可点区域 44pt。
+    /// 影片信息（如「HEVC   1080P   MKV」），来自文件名和扩展名。
+    private var mediaInfo: String {
+        let lowered = fileName.lowercased()
+        var parts: [String] = []
+        if lowered.contains("x265") || lowered.contains("h265") || lowered.contains("hevc") {
+            parts.append("HEVC")
+        } else if lowered.contains("x264") || lowered.contains("h264") || lowered.contains("avc") {
+            parts.append("AVC")
+        }
+        if let resolution = MediaNameParser.detectResolution(in: fileName) {
+            parts.append(resolution.uppercased())
+        }
+        let ext = (fileName as NSString).pathExtension.uppercased()
+        if !ext.isEmpty {
+            parts.append(ext)
+        }
+        return parts.joined(separator: "   ")
+    }
+
+    /// 主操作按钮：默认 22pt 图标，可点区域不小于 44pt。
     private func controlButton(
         _ symbol: String,
         _ accessibility: String,
+        size: CGFloat = 22,
         enabled: Bool = true,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 22, weight: .medium))
-                .frame(width: 44, height: 44)
+                .font(.system(size: size, weight: .medium))
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .disabled(!enabled)
@@ -925,32 +990,36 @@ private struct PlayerContent: View {
         .accessibilityLabel(accessibility)
     }
 
-    /// 次级按钮：只有图标，比主操作按钮小一号。
-    private func secondaryButton(
+    private var playPauseButton: some View {
+        Button {
+            model.togglePlay()
+            scheduleHide()
+        } label: {
+            Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
+                .font(.system(size: 34, weight: .medium))
+                .frame(width: 60, height: 44)
+                .contentShape(Rectangle())
+        }
+        .accessibilityLabel(model.isPlaying ? "暂停" : "播放")
+    }
+
+    /// 圆圈描边的工具按钮（音轨 / 字幕 / 更多）。
+    private func circledButton(
         _ symbol: String,
         _ accessibility: String,
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 17, weight: .medium))
-                .frame(minWidth: 38, minHeight: 44)
-                .contentShape(Rectangle())
+                .font(.system(size: 18, weight: .medium))
+                .frame(width: 44, height: 44)
+                .background(
+                    Circle()
+                        .strokeBorder(.white.opacity(0.9), lineWidth: 1.5)
+                )
+                .contentShape(Circle())
         }
         .accessibilityLabel(accessibility)
-    }
-
-    /// 倍速按钮：直接显示当前倍速（如「1.5x」）。
-    private var rateButton: some View {
-        Button {
-            openPanel(.speed)
-        } label: {
-            Text(PlaybackRates.label(model.rate))
-                .font(.caption.weight(.semibold).monospacedDigit())
-                .frame(minWidth: 34, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .accessibilityLabel("播放速度")
     }
 
     /// 面板内容放不下时（如横屏下的字幕面板）改为内部滚动，而不是把整个播放器撑大。
@@ -1296,25 +1365,27 @@ private struct PlayerProgressBar: View {
                 ZStack(alignment: .leading) {
                     Capsule()
                         .fill(.white.opacity(0.25))
-                        .frame(height: 4)
+                        .frame(height: 5)
 
                     // 已缓冲的区间（内核不提供时没有这一段）
                     if bufferedProgress > progress {
                         Capsule()
-                            .fill(.white.opacity(0.4))
-                            .frame(width: width * bufferedProgress, height: 4)
+                            .fill(.white.opacity(0.35))
+                            .frame(width: width * bufferedProgress, height: 5)
                     }
 
                     Capsule()
-                        .fill(AppColors.accent)
-                        .frame(width: width * progress, height: 4)
+                        .fill(.white)
+                        .frame(width: width * progress, height: 5)
 
+                    // 平时没有圆点，拖动时才出现并放大
                     Circle()
                         .fill(.white)
-                        .frame(width: 16, height: 16)
-                        .scaleEffect(dragValue == nil ? 1 : 1.4)
+                        .frame(width: 14, height: 14)
+                        .opacity(dragValue == nil ? 0 : 1)
+                        .scaleEffect(dragValue == nil ? 0.8 : 1.2)
                         .animation(.easeOut(duration: 0.15), value: dragValue == nil)
-                        .offset(x: max(0, min(width - 16, width * progress - 8)))
+                        .offset(x: max(0, min(width - 14, width * progress - 7)))
                 }
                 .frame(maxHeight: .infinity)
 

@@ -153,6 +153,22 @@ final class VLCKitEngine: NSObject, PlaybackEngine {
         player.scaleFactor = fill ? 1 : 0
     }
 
+    /// 截图：VLCKit 把画面写到文件是异步的，最多等 1.5 秒。
+    func takeSnapshot() async -> Data? {
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("lemon-snapshot-\(UUID().uuidString).png")
+        // 宽高传 0 表示使用视频原始尺寸
+        player.saveVideoSnapshot(at: url.path, withWidth: 0, andHeight: 0)
+        for _ in 0..<15 {
+            if let data = try? Data(contentsOf: url) {
+                try? FileManager.default.removeItem(at: url)
+                return data
+            }
+            try? await Task.sleep(for: .milliseconds(100))
+        }
+        return nil
+    }
+
     // MARK: - 轨道
 
     private func refreshTracks() {

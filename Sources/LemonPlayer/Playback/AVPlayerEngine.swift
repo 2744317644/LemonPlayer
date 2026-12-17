@@ -156,6 +156,16 @@ final class AVPlayerEngine: NSObject, PlaybackEngine {
         playerLayer?.videoGravity = fill ? .resizeAspectFill : .resizeAspect
     }
 
+    /// 截图：用 AVAssetImageGenerator 取当前时间点的画面（异步，不阻塞主线程）。
+    func takeSnapshot() async -> Data? {
+        guard let item = player.currentItem else { return nil }
+        let generator = AVAssetImageGenerator(asset: item.asset)
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = CMTime(seconds: 0.5, preferredTimescale: 600)
+        guard let frame = try? await generator.image(at: player.currentTime()) else { return nil }
+        return UIImage(cgImage: frame.image).pngData()
+    }
+
     // MARK: - 轨道
 
     private func selectTrack(id: Int32?, characteristic: AVMediaCharacteristic) {

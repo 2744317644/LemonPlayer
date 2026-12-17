@@ -80,3 +80,7 @@ desktop.ini
 
 __pycache__/
 *.pyc
+
+# 本地截图（不提交）
+IMG_*.PNG
+IMG_*.png

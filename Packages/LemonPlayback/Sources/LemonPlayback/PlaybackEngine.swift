@@ -117,12 +117,16 @@ public protocol PlaybackEngine: AnyObject {
     var bufferedDuration: TimeInterval { get }
     /// 画面铺满（true）或保持比例完整显示（false）。
     func setFillMode(_ fill: Bool)
+    /// 截取当前画面，返回图片数据；内核不支持时返回 nil。
+    func takeSnapshot() async -> Data?
 }
 
 public extension PlaybackEngine {
     var bufferedDuration: TimeInterval { 0 }
 
     func setFillMode(_ fill: Bool) {}
+
+    func takeSnapshot() async -> Data? { nil }
 }
 
 /// 播放速度档位（播放页面板与文档共用同一份）。

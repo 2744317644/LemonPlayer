@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import AVFAudio
+import Photos
 import LemonCore
 import LemonDownloads
 import LemonGuangya
@@ -417,6 +418,30 @@ final class PlayerViewModel {
         guard let previous = rateBeforeBoost else { return }
         rateBeforeBoost = nil
         applyRate(previous)
+    }
+
+    /// 截取当前画面并保存到系统相册。
+    func saveSnapshot() async {
+        guard let data = await engine.takeSnapshot() else {
+            resumeNotice = "截图失败，当前播放内核不支持截图"
+            scheduleNoticeClear()
+            return
+        }
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else {
+            resumeNotice = "没有相册权限，截图未保存"
+            scheduleNoticeClear()
+            return
+        }
+        do {
+            try await PHPhotoLibrary.shared().performChanges {
+                PHAssetCreationRequest.forAsset().addResource(with: .photo, data: data, options: nil)
+            }
+            resumeNotice = "截图已保存到相册"
+        } catch {
+            resumeNotice = "截图保存失败：\(error.localizedDescription)"
+        }
+        scheduleNoticeClear()
     }
 
     /// 切换画面比例：铺满 / 保持比例。
