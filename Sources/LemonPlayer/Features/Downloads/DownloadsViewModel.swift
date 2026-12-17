@@ -15,6 +15,16 @@ final class DownloadsViewModel {
     private(set) var totalDownloadedBytes: Int64 = 0
     /// 底部提示（重新取链失败等）
     private(set) var notice: String?
+    /// 下载中任务的速度与剩余时间（任务 id → 数值）
+    struct Transfer: Equatable {
+        var bytesPerSecond: Double
+        var remaining: TimeInterval?
+    }
+    private(set) var transfers: [String: Transfer] = [:]
+    /// 文件对应的番剧海报（fileID → 海报地址）
+    private(set) var thumbnails: [String: URL] = [:]
+    @ObservationIgnored private var lastSamples: [String: (bytes: Int64, at: Date)] = [:]
+    @ObservationIgnored private var smoothedSpeeds: [String: Double] = [:]
 
     @ObservationIgnored private let manager = DownloadManager.shared
     @ObservationIgnored private let session: SessionStore
@@ -36,6 +46,7 @@ final class DownloadsViewModel {
         records = await manager.snapshot()
         updateTotals()
         await relinkExpiredTasks()
+        thumbnails = await LibraryThumbnails.load()
         streamTask?.cancel()
         let manager = self.manager
         streamTask = Task { [weak self] in
@@ -43,6 +54,7 @@ final class DownloadsViewModel {
                 guard let self else { return }
                 self.records = list
                 self.updateTotals()
+                self.updateTransfers(list)
                 await self.relinkExpiredTasks()
             }
         }
@@ -100,6 +112,37 @@ final class DownloadsViewModel {
             await DiagnosticsCenter.shared.log(lemon, category: "download")
             notice = "重新获取下载地址失败，请稍后点「继续」重试"
         }
+    }
+
+    /// 根据相邻两次进度的差值估算下载速度（指数平滑，避免数字来回跳）和剩余时间。
+    private func updateTransfers(_ list: [DownloadRecord]) {
+        let now = Date()
+        var result: [String: Transfer] = [:]
+        for record in list where record.state == .downloading {
+            var speed = smoothedSpeeds[record.id] ?? 0
+            if let sample = lastSamples[record.id] {
+                let elapsed = now.timeIntervalSince(sample.at)
+                if elapsed >= 0.4 {
+                    let instantaneous = Double(record.downloadedBytes - sample.bytes) / elapsed
+                    speed = max(0, speed * 0.5 + instantaneous * 0.5)
+                    smoothedSpeeds[record.id] = speed
+                    lastSamples[record.id] = (record.downloadedBytes, now)
+                }
+            } else {
+                lastSamples[record.id] = (record.downloadedBytes, now)
+            }
+            var remaining: TimeInterval?
+            if speed > 0, record.totalBytes > record.downloadedBytes {
+                remaining = TimeInterval(record.totalBytes - record.downloadedBytes) / speed
+            }
+            result[record.id] = Transfer(bytesPerSecond: speed, remaining: remaining)
+        }
+        // 不再下载的任务清掉采样
+        for id in Array(lastSamples.keys) where result[id] == nil {
+            lastSamples[id] = nil
+            smoothedSpeeds[id] = nil
+        }
+        transfers = result
     }
 
     private func updateTotals() {

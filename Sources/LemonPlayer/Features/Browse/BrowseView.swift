@@ -106,37 +106,42 @@ private struct BrowseContent: View {
         toast = Toast(message: text)
     }
 
-    /// 面包屑：深层目录可以一步跳回任意上级，不必逐级「返回上一级」。
+    /// 面包屑：可横向滚动的小胶囊，当前层级用强调色底；点任意层级一步跳回。
     private var breadcrumbs: some View {
         ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
+            HStack(spacing: AppSpacing.xs) {
                 ForEach(Array(model.crumbs.enumerated()), id: \.element.id) { offset, crumb in
-                    if offset > 0 {
-                        Image(systemName: "chevron.right")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
-                    }
+                    let isCurrent = offset == model.crumbs.count - 1
                     Button {
                         Task { await model.jump(to: crumb) }
                     } label: {
                         Text(crumb.name)
-                            .font(.caption)
+                            .font(.caption.weight(isCurrent ? .semibold : .regular))
                             .lineLimit(1)
-                            .foregroundStyle(
-                                offset == model.crumbs.count - 1 ? Color.primary : Color.secondary
+                            .padding(.horizontal, AppSpacing.m)
+                            .padding(.vertical, AppSpacing.xs + 2)
+                            .background(
+                                isCurrent ? AppColors.accentText.opacity(0.18) : Color.secondary.opacity(0.1),
+                                in: Capsule()
                             )
+                            .foregroundStyle(isCurrent ? AppColors.accentText : Color.secondary)
                     }
-                    .disabled(offset == model.crumbs.count - 1)
+                    .disabled(isCurrent)
+                    if !isCurrent {
+                        Image(systemName: "chevron.right")
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
                 }
             }
-            .padding(.horizontal)
+            .padding(.horizontal, AppSpacing.l)
+            .padding(.vertical, AppSpacing.xs)
         }
-        .padding(.bottom, 6)
     }
 
     /// 搜索框常驻在列表上方，不需要下拉才出现。
     private var searchField: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: AppSpacing.s) {
             Image(systemName: "magnifyingglass")
                 .foregroundStyle(.secondary)
             TextField("搜索当前目录", text: $model.searchText)
@@ -154,11 +159,11 @@ private struct BrowseContent: View {
                 .accessibilityLabel("清除搜索")
             }
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 14))
-        .padding(.horizontal)
-        .padding(.vertical, 6)
+        .padding(.horizontal, AppSpacing.m)
+        .padding(.vertical, AppSpacing.s)
+        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: AppRadius.card))
+        .padding(.horizontal, AppSpacing.l)
+        .padding(.vertical, AppSpacing.s)
     }
 
     /// 从左边缘右滑返回上一级：目录切换没有页面转场，系统自带的返回手势不会生效。
@@ -272,6 +277,8 @@ private struct BrowseContent: View {
                 }
         }
         .scrollDismissesKeyboard(.immediately)
+        // 通栏行、统一的行内边距：和媒体库的观感一致
+        .listStyle(.plain)
         .scrollPosition(id: $scrollAnchor)
         .onChange(of: scrollAnchor) { _, anchor in
             model.rememberAnchor(anchor)
@@ -283,7 +290,7 @@ private struct BrowseContent: View {
         .onChange(of: model.searchText) { _, text in
             // 搜索只覆盖已加载的文件：先把剩余分页取完，后面的文件也能被搜到
             guard !text.isEmpty else { return }
-            Task { await model.loadRemainingPagesForSearch() }
+            Task { await model.loadRemainingPages() }
         }
         .refreshable { await model.reload() }
     }
@@ -318,35 +325,73 @@ private struct BrowseContent: View {
         }
     }
 
+    /// 列表行：结构化显示——标题一行，「第 3 集 · 1080p · MKV · 1.2 GB」一行；能匹配到媒体库的视频用海报缩略图。
     private func row(for file: GuangyaFile) -> some View {
-        HStack(spacing: 12) {
-            FileIconView(file: file)
+        HStack(alignment: .top, spacing: AppSpacing.m) {
+            thumbnail(for: file)
+                .padding(.top, AppSpacing.xs)
 
-            VStack(alignment: .leading, spacing: 3) {
-                // 发布名往往很长，允许换行显示而不是截断
-                Text(file.name)
-                    .lineLimit(3)
+            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                Text(displayTitle(for: file))
+                    .lineLimit(2)
                 Text(metadata(for: file))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
-
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
 
             if file.isFolder {
                 Image(systemName: "chevron.right")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
+                    .padding(.top, AppSpacing.xs + 2)
             }
         }
+        .padding(.vertical, AppSpacing.s)
         .contentShape(Rectangle())
     }
 
-    /// 「MKV · 1.2 GB · 3 天前」；文件夹只有修改时间。
+    /// 文件夹和未匹配的视频用类型图标；能匹配到媒体库的视频用番剧海报。
+    @ViewBuilder
+    private func thumbnail(for file: GuangyaFile) -> some View {
+        let icon = FileIconView(file: file)
+            .frame(width: 44, height: 44)
+        if !file.isFolder, let poster = model.thumbnails[file.id] {
+            PosterImage(url: poster, contentMode: .fill) {
+                icon
+            }
+            .frame(width: 44, height: 64)
+            .clipShape(RoundedRectangle(cornerRadius: AppRadius.tag, style: .continuous))
+        } else {
+            icon
+        }
+    }
+
+    /// 标题：视频文件显示解析出的作品名，而不是整串发布名（原始文件名可在长按菜单里复制）。
+    private func displayTitle(for file: GuangyaFile) -> String {
+        guard !file.isFolder, file.kind == .video else { return file.name }
+        let parsed = MediaNameParser.parse(file.name)
+        let base = (file.name as NSString).deletingPathExtension
+        if !parsed.title.isEmpty, parsed.title != base {
+            return parsed.title.trimmingCharacters(in: .whitespaces)
+        }
+        let cleaned = SeriesFolderResolver.cleanTitle(file.name)
+        return cleaned.isEmpty ? file.name : cleaned
+    }
+
+    /// 第二行：视频显示「第 3 集 · 1080p · MKV · 1.2 GB」，其他文件显示「格式 · 大小 · 时间」。
     private func metadata(for file: GuangyaFile) -> String {
         let ext = (file.name as NSString).pathExtension.uppercased()
         var parts: [String] = []
+        if !file.isFolder, file.kind == .video {
+            if let episode = MediaNameParser.detectEpisode(in: file.name) {
+                parts.append("第 \(episode) 集")
+            }
+            if let resolution = MediaNameParser.detectResolution(in: file.name) {
+                parts.append(resolution.uppercased().replacingOccurrences(of: "P", with: "p"))
+            }
+        }
         if !file.isFolder, !ext.isEmpty { parts.append(ext) }
         if let subtitle = Formatters.subtitle(for: file).nonEmpty { parts.append(subtitle) }
         return parts.joined(separator: " · ")

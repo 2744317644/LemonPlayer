@@ -1,6 +1,97 @@
 import SwiftUI
 import UIKit
 import LemonCore
+import LemonGuangya
+import LemonNetwork
+
+/// 诊断首页：网络自检与「诊断日志」的入口（从设置页进入）。
+struct DiagnosticsToolsView: View {
+    @Environment(SessionStore.self) private var session
+    @State private var probeResult: String?
+    @State private var probing = false
+    @State private var deviceCodeProbe: String?
+
+    var body: some View {
+        Form {
+            Section {
+                Button {
+                    Task { await runNetworkProbe() }
+                } label: {
+                    HStack {
+                        Label("测试光鸭 API 连通性", systemImage: "network")
+                        Spacer()
+                        if probing {
+                            ProgressView()
+                        }
+                    }
+                }
+                .disabled(probing)
+
+                if let probeResult {
+                    Text(probeResult)
+                        .font(.footnote)
+                        .foregroundStyle(probeResult.contains("✅") ? .green : .red)
+                }
+
+                Button {
+                    Task { await probeDeviceCode() }
+                } label: {
+                    Label("测试扫码授权接口", systemImage: "qrcode")
+                }
+                if let deviceCodeProbe {
+                    Text(deviceCodeProbe)
+                        .font(.footnote)
+                        .foregroundStyle(deviceCodeProbe.contains("✅") ? .green : .red)
+                }
+            } footer: {
+                Text("两个测试各发出一次请求，用来判断本机网络能否访问光鸭的接口；测试结果不会包含账号信息。")
+            }
+
+            Section {
+                NavigationLink {
+                    DiagnosticsView()
+                } label: {
+                    Label("诊断日志", systemImage: "doc.text.magnifyingglass")
+                }
+            }
+        }
+        .navigationTitle("诊断")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+
+    /// 用一个故意无效的 token 请求 /user/me：
+    /// - 401/117 → 网络可达（符合预期）
+    /// - 传输错误 → 本机网络无法直连光鸭
+    private func runNetworkProbe() async {
+        probing = true
+        probeResult = nil
+        defer { probing = false }
+
+        do {
+            _ = try await session.auth.me(accessToken: "invalid-probe-token")
+            probeResult = "⚠️ 返回了意外结果，但网络可达"
+        } catch {
+            if let guangya = error as? GuangyaError, guangya == .tokenExpired {
+                probeResult = "✅ 网络可达光鸭 API（401 属预期：探测用 token 无效）"
+            } else if let http = error as? HTTPError {
+                probeResult = "❌ 网络无法访问光鸭 API：\(http.localizedDescription)"
+            } else {
+                probeResult = "❌ 网络异常：\(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// 申请一次设备码（不轮询、不展示）：判断扫码登录的入口接口是否正常。
+    private func probeDeviceCode() async {
+        deviceCodeProbe = nil
+        do {
+            let code = try await session.auth.requestDeviceCode()
+            deviceCodeProbe = "✅ 设备码接口正常（有效期 \(code.expiresIn)s / 轮询间隔 \(code.interval)s）"
+        } catch {
+            deviceCodeProbe = "❌ 设备码接口失败：\(error.localizedDescription)"
+        }
+    }
+}
 
 struct DiagnosticsView: View {
     @State private var entries: [DiagnosticEntry] = []

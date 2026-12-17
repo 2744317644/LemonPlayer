@@ -86,6 +86,9 @@ final class BrowseViewModel {
     private(set) var isSearchingAllPages = false
     var searchText = ""
 
+    /// 文件对应的番剧海报（fileID → 海报地址）：能匹配到媒体库的视频，在列表里用海报缩略图代替图标
+    private(set) var thumbnails: [String: URL] = [:]
+
     private let session: SessionStore
     private let service: GuangyaFileService
     private let pageSize = 100
@@ -104,14 +107,22 @@ final class BrowseViewModel {
     var currentFolderName: String { crumbs.last?.name ?? "网盘" }
     var canGoUp: Bool { crumbs.count > 1 }
 
-    /// 当前目录的本地过滤结果（光鸭无服务端搜索）。
+    /// 当前目录的本地过滤结果（光鸭无服务端搜索）。文件夹固定排在文件前面。
+    /// 为保证顺序正确，目录加载完第一页后会自动取完剩余分页（见 `loadRemainingPages`）。
     var visibleItems: [GuangyaFile] {
-        FileSearch.filter(items, query: searchText)
+        let filtered = FileSearch.filter(items, query: searchText)
+        return filtered.filter(\.isFolder) + filtered.filter { !$0.isFolder }
     }
 
     func start() async {
         guard items.isEmpty, phase == .idle else { return }
         await reload()
+        await loadThumbnails()
+    }
+
+    /// 从媒体库缓存里找出「文件 → 番剧海报」的对应关系。
+    private func loadThumbnails() async {
+        thumbnails = await LibraryThumbnails.load()
     }
 
     func reload() async {
@@ -128,6 +139,10 @@ final class BrowseViewModel {
             hasMore = result.hasMore(pageSize: pageSize, accumulated: result.items.count)
             phase = .loaded
             cacheCurrentListing()
+            if hasMore {
+                // 先显示第一页，其余分页在后台继续取
+                Task { await loadRemainingPages() }
+            }
         } catch is CancellationError {
             // 切换 Tab 等原因取消了请求：这不是错误，保持现有内容，回来时再刷新
             guard generation == loadGeneration else { return }
@@ -164,8 +179,8 @@ final class BrowseViewModel {
         }
     }
 
-    /// 搜索只过滤已加载的文件：目录超过一页时自动把剩余分页取完，后面的文件也能被搜到。
-    func loadRemainingPagesForSearch() async {
+    /// 把当前目录剩余的分页取完：搜索要覆盖全部文件，文件夹要固定排在前面，都需要完整的列表。
+    func loadRemainingPages() async {
         guard hasMore, !isLoadingMore, !isSearchingAllPages else { return }
         isSearchingAllPages = true
         defer { isSearchingAllPages = false }

@@ -58,71 +58,91 @@ private struct LoginStatusView: View {
     private var isExpired: Bool { model.phase == .expired }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 20) {
-                brandHeader
-                    .padding(.top, 12)
+        ZStack {
+            // 背景：很淡的柠檬黄渐变，加两个模糊的色块
+            LinearGradient(
+                colors: [AppColors.accentText.opacity(0.10), Color.clear],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+            .ignoresSafeArea()
+            Circle()
+                .fill(AppColors.accent.opacity(0.18))
+                .frame(width: 260, height: 260)
+                .blur(radius: 60)
+                .offset(x: -140, y: -260)
+            Circle()
+                .fill(Color.blue.opacity(0.08))
+                .frame(width: 220, height: 220)
+                .blur(radius: 60)
+                .offset(x: 150, y: 200)
 
-                switch model.phase {
-                case .loading:
-                    ProgressView("正在获取登录二维码…")
+            ScrollView {
+                VStack(spacing: AppSpacing.xl) {
+                    brandHeader
+                        .padding(.top, AppSpacing.xl)
 
-                case .waiting, .expired:
-                    qrSection
+                    switch model.phase {
+                    case .loading:
+                        ProgressView("正在获取登录二维码…")
 
-                case .failed(let message):
-                    Label(message, systemImage: "exclamationmark.triangle")
-                        .multilineTextAlignment(.center)
-                        .foregroundStyle(.red)
-                    Button("重试") {
-                        Task { await model.start() }
+                    case .waiting, .expired:
+                        qrSection
+
+                    case .failed(let message):
+                        Label(message, systemImage: "exclamationmark.triangle")
+                            .multilineTextAlignment(.center)
+                            .foregroundStyle(.red)
+                        Button("重试") {
+                            Task { await model.start() }
+                        }
+                        .buttonStyle(.lemonProminent)
+
+                    case .success:
+                        ProgressView("登录成功，正在进入…")
+                    }
+
+                    Button {
+                        onShowWebLogin()
+                    } label: {
+                        Label("网页登录", systemImage: "safari")
+                            .frame(maxWidth: .infinity)
                     }
                     .buttonStyle(.lemonProminent)
+                    .controlSize(.large)
 
-                case .success:
-                    ProgressView("登录成功，正在进入…")
+                    // 账号密码登录经常被验证码拦住：作为主按钮下方的文字入口
+                    Button {
+                        onShowAccountLogin()
+                    } label: {
+                        Text("账号密码登录")
+                            .font(.subheadline)
+                    }
+                    .accessibilityLabel("使用账号密码登录")
+
+                    Text("扫码即表示同意光鸭云盘的服务条款。凭据仅保存在本机 Keychain。")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
-
-                Button {
-                    onShowWebLogin()
-                } label: {
-                    Label("网页登录", systemImage: "safari")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.lemonProminent)
-                .controlSize(.large)
-
-                Button {
-                    onShowAccountLogin()
-                } label: {
-                    Label("使用账号密码登录", systemImage: "person.crop.circle")
-                        .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.bordered)
-                .controlSize(.large)
-
-                Text("扫码即表示同意光鸭云盘的服务条款。凭据仅保存在本机 Keychain。")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-                    .padding(.horizontal)
+                .frame(maxWidth: 420)
+                .frame(maxWidth: .infinity)
+                .padding(AppSpacing.l)
             }
-            .frame(maxWidth: .infinity)
-            .padding()
         }
     }
 
+    /// 品牌区：应用图标 96pt，加名称和一句话介绍。
     private var brandHeader: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: AppSpacing.m) {
             if let image = AppIcon.image {
                 Image(uiImage: image)
                     .resizable()
-                    .frame(width: 88, height: 88)
-                    .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    .shadow(color: .black.opacity(0.15), radius: 10, y: 6)
+                    .frame(width: 96, height: 96)
+                    .clipShape(RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous))
             }
             Text("LemonPlayer")
-                .font(.title2.bold())
+                .font(.largeTitle.bold())
             Text("挂载光鸭云盘，直接播放网盘里的视频")
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
@@ -154,48 +174,89 @@ private struct LoginStatusView: View {
         }
     }
 
+    /// 二维码卡片：180pt，四个角是取景框。
     private var qrCard: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Color(.systemBackground))
-                .shadow(color: .black.opacity(0.12), radius: 16, y: 8)
+            Color(.systemBackground)
 
             if let image = model.qrImage {
                 Image(uiImage: image)
                     .interpolation(.none)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 200, height: 200)
-                    .padding(16)
-                    .background(Color.white)
-                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .frame(width: 180, height: 180)
             } else {
                 ProgressView()
-                    .frame(width: 232, height: 232)
+                    .frame(width: 180, height: 180)
             }
 
             if isExpired {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
+                Rectangle()
                     .fill(.ultraThinMaterial)
-                VStack(spacing: 8) {
+                VStack(spacing: AppSpacing.s) {
                     Image(systemName: "arrow.clockwise.circle.fill")
                         .font(.system(size: 40))
                     Text("已过期，点击刷新")
                         .font(.subheadline.bold())
                 }
             }
+
+            QRFrameCorners(color: AppColors.accentText, length: 22, thickness: 3)
         }
+        .frame(width: 208, height: 208)
     }
 
-    /// 二维码有效期倒计时（设备码默认 120 秒）。
+    /// 二维码有效期：二维码上方的一条细进度条（设备码默认 120 秒），比一行灰色文字更直观。
     private var countdown: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
+            let total = 120.0
             let remaining = model.codeExpiresAt.map { max(0, $0.timeIntervalSince(context.date)) } ?? 0
-            Text(remaining > 0 ? "二维码 \(Int(remaining)) 秒后失效" : "二维码已失效，正在更换…")
-                .font(.caption)
-                .foregroundStyle(remaining <= 20 ? Color.orange : Color.secondary)
-                .monospacedDigit()
+            VStack(spacing: AppSpacing.xs) {
+                ThinProgressBar(
+                    fraction: min(remaining / total, 1),
+                    color: remaining <= 20 ? Color.orange : AppColors.accentText,
+                    track: Color.secondary.opacity(0.2)
+                )
+                .frame(width: 208)
+                Text(remaining > 0 ? "二维码 \(Int(remaining)) 秒后失效" : "二维码已失效，正在更换…")
+                    .font(.caption)
+                    .foregroundStyle(remaining <= 20 ? Color.orange : Color.secondary)
+                    .monospacedDigit()
+            }
         }
+    }
+}
+
+/// 二维码四角的取景框。
+private struct QRFrameCorners: View {
+    let color: Color
+    let length: CGFloat
+    let thickness: CGFloat
+
+    var body: some View {
+        GeometryReader { proxy in
+            let width = proxy.size.width
+            let height = proxy.size.height
+            Path { path in
+                path.move(to: CGPoint(x: 0, y: length))
+                path.addLine(to: CGPoint(x: 0, y: 0))
+                path.addLine(to: CGPoint(x: length, y: 0))
+
+                path.move(to: CGPoint(x: width - length, y: 0))
+                path.addLine(to: CGPoint(x: width, y: 0))
+                path.addLine(to: CGPoint(x: width, y: length))
+
+                path.move(to: CGPoint(x: 0, y: height - length))
+                path.addLine(to: CGPoint(x: 0, y: height))
+                path.addLine(to: CGPoint(x: length, y: height))
+
+                path.move(to: CGPoint(x: width - length, y: height))
+                path.addLine(to: CGPoint(x: width, y: height))
+                path.addLine(to: CGPoint(x: width, y: height - length))
+            }
+            .stroke(color, style: StrokeStyle(lineWidth: thickness, lineCap: .round))
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -261,6 +322,7 @@ private struct AccountLoginSheet: View {
                             Text("登录")
                         }
                     }
+                    .buttonStyle(.lemonProminent)
                     .disabled(
                         username.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                             || password.isEmpty

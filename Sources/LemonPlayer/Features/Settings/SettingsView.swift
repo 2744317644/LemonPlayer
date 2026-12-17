@@ -26,9 +26,6 @@ struct SettingsView: View {
     /// 开发者模式（调试功能默认隐藏）：连续点击「版本」7 次开启
     @State private var developerMode = UserDefaults.standard.bool(forKey: "lemonplayer.developerMode")
     @State private var versionTaps = 0
-    @State private var probeResult: String?
-    @State private var probing = false
-    @State private var deviceCodeProbe: String?
     @State private var storageLimitGB = UserDefaults.standard.integer(forKey: "lemonplayer.downloads.limitGB")
     @State private var fontCount = SubtitleFontStore.count
     @State private var tokenCopyNotice: String?
@@ -40,16 +37,36 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section("账号") {
-                switch session.state {
-                case .loggedIn(let subject):
-                    LabeledContent("光鸭云盘", value: subject)
-                default:
-                    LabeledContent("光鸭云盘", value: "未登录")
+                // 不直接显示账号标识，只显示登录状态，旁边是头像占位图
+                HStack(spacing: AppSpacing.m) {
+                    Image(systemName: "person.crop.circle.fill")
+                        .font(.system(size: 36))
+                        .foregroundStyle(AppColors.accentText.opacity(0.6))
+                    VStack(alignment: .leading, spacing: AppSpacing.xs) {
+                        Text("光鸭云盘")
+                        if case .loggedIn = session.state {
+                            Text("已登录")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            Text("未登录")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
-                LabeledContent("Bangumi", value: "公开接口（无需登录）")
+                .padding(.vertical, AppSpacing.xs)
+                .accessibilityElement(children: .combine)
+                LabeledContent {
+                    Text("公开接口（无需登录）")
+                } label: {
+                    Label("Bangumi", systemImage: "books.vertical")
+                }
 
-                Button("退出登录", role: .destructive) {
+                Button(role: .destructive) {
                     showLogoutConfirm = true
+                } label: {
+                    Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right")
                 }
             }
 
@@ -59,20 +76,24 @@ struct SettingsView: View {
                 } label: {
                     Label("网络缓存", systemImage: "internaldrive")
                 }
-                Button("清除网络缓存") {
+                Button {
                     URLCache.shared.removeAllCachedResponses()
                     networkCacheBytes = 0
+                } label: {
+                    Label("清除网络缓存", systemImage: "trash")
                 }
                 LabeledContent {
                     Text(Formatters.fileSize(posterCacheBytes))
                 } label: {
                     Label("海报缓存", systemImage: "photo.on.rectangle")
                 }
-                Button("清除海报缓存") {
+                Button {
                     Task {
                         await PosterImageLoader.shared.clearCache()
                         posterCacheBytes = 0
                     }
+                } label: {
+                    Label("清除海报缓存", systemImage: "photo")
                 }
                 Text("海报缓存在离线时也可显示；清除网络缓存不会删除海报。")
                     .font(.footnote)
@@ -110,8 +131,10 @@ struct SettingsView: View {
                     }
                 }
 
-                Button("清理全部下载", role: .destructive) {
+                Button(role: .destructive) {
                     showClearConfirm = true
+                } label: {
+                    Label("清理全部下载", systemImage: "trash")
                 }
                 .disabled(completedCount == 0)
 
@@ -121,11 +144,15 @@ struct SettingsView: View {
             }
 
             Section("播放与字幕") {
-                NavigationLink("字幕样式") {
+                NavigationLink {
                     SubtitleStyleSettingsView()
+                } label: {
+                    Label("字幕样式", systemImage: "textformat.size")
                 }
-                Button("清除已导入字幕字体（\(fontCount)）", role: .destructive) {
+                Button(role: .destructive) {
                     showClearFontsConfirm = true
+                } label: {
+                    Label("清除已导入字幕字体（\(fontCount)）", systemImage: "trash")
                 }
                 .disabled(fontCount == 0)
                 Text("ASS 特效字幕的自定义字体在播放页「字幕 → 导入 ASS 字体」添加；导入后重播生效。")
@@ -167,41 +194,15 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
             }
 
-            Section("诊断") {
-                Button {
-                    Task { await runNetworkProbe() }
+            // 诊断相关的操作收进一个二级页面，设置首页只保留一个入口
+            Section {
+                NavigationLink {
+                    DiagnosticsToolsView()
                 } label: {
-                    HStack {
-                        Text("测试光鸭 API 连通性")
-                        Spacer()
-                        if probing {
-                            ProgressView()
-                        }
-                    }
+                    Label("诊断", systemImage: "stethoscope")
                 }
-                .disabled(probing)
-
-                if let probeResult {
-                    Text(probeResult)
-                        .font(.footnote)
-                        .foregroundStyle(probeResult.contains("✅") ? .green : .red)
-                }
-
-                Button("测试扫码授权接口") {
-                    Task { await probeDeviceCode() }
-                }
-                if let deviceCodeProbe {
-                    Text(deviceCodeProbe)
-                        .font(.footnote)
-                        .foregroundStyle(deviceCodeProbe.contains("✅") ? .green : .red)
-                }
-
-                NavigationLink("诊断日志") {
-                    DiagnosticsView()
-                }
+            } footer: {
                 Text("登录失败时：先跑连通性测试，再导出诊断日志发给开发者。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
             }
 
             // 调试功能只在开发者模式显示：access_token 等同于账号登录凭据，不该出现在普通用户的页面上
@@ -221,6 +222,9 @@ struct SettingsView: View {
                     }
                     if let tokenCopyNotice {
                         Text(tokenCopyNotice).font(.footnote).foregroundStyle(.secondary)
+                    }
+                    if case .loggedIn(let subject) = session.state {
+                        LabeledContent("账号标识", value: subject)
                     }
                     Text("access_token 就是你的登录凭据，两小时后才失效。不要发给任何人；排查问题请优先导出诊断日志（已脱敏）。")
                         .font(.footnote)
@@ -372,38 +376,6 @@ struct SettingsView: View {
         }
     }
 
-    /// 用一个故意无效的 token 请求 /user/me：
-    /// - 401/117 → 网络可达（符合预期）
-    /// - 传输错误 → 本机网络无法直连光鸭
-    private func runNetworkProbe() async {
-        probing = true
-        probeResult = nil
-        defer { probing = false }
-
-        do {
-            _ = try await session.auth.me(accessToken: "invalid-probe-token")
-            probeResult = "⚠️ 返回了意外结果，但网络可达"
-        } catch {
-            if let guangya = error as? GuangyaError, guangya == .tokenExpired {
-                probeResult = "✅ 网络可达光鸭 API（401 属预期：探测用 token 无效）"
-            } else if let http = error as? HTTPError {
-                probeResult = "❌ 网络无法访问光鸭 API：\(http.localizedDescription)"
-            } else {
-                probeResult = "❌ 网络异常：\(error.localizedDescription)"
-            }
-        }
-    }
-
-    /// 申请一次设备码（不轮询、不展示）：判断扫码登录的入口接口是否正常。
-    private func probeDeviceCode() async {
-        deviceCodeProbe = nil
-        do {
-            let code = try await session.auth.requestDeviceCode()
-            deviceCodeProbe = "✅ 设备码接口正常（有效期 \(code.expiresIn)s / 轮询间隔 \(code.interval)s）"
-        } catch {
-            deviceCodeProbe = "❌ 设备码接口失败：\(error.localizedDescription)"
-        }
-    }
 }
 
 #Preview {

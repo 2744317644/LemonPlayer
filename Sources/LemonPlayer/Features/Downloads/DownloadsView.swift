@@ -62,32 +62,33 @@ struct DownloadsView: View {
     }
 
     private func row(_ record: DownloadRecord, model: DownloadsViewModel) -> some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: "film")
-                .font(.system(size: 17, weight: .medium))
-                .foregroundStyle(.blue)
-                .frame(width: 36, height: 36)
-                .background(Color.blue.opacity(0.15), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        HStack(alignment: .top, spacing: AppSpacing.m) {
+            // 能匹配到媒体库的视频用番剧海报，否则用文件类型图标
+            Group {
+                if let poster = model.thumbnails[record.id] {
+                    PosterImage(url: poster, contentMode: .fill) {
+                        fileIcon
+                    }
+                    .frame(width: 44, height: 64)
+                    .clipShape(RoundedRectangle(cornerRadius: AppRadius.tag, style: .continuous))
+                } else {
+                    fileIcon
+                }
+            }
+            .padding(.top, AppSpacing.xs)
 
-            VStack(alignment: .leading, spacing: 6) {
-                HStack {
+            VStack(alignment: .leading, spacing: AppSpacing.s) {
+                HStack(alignment: .top) {
                     // 发布名往往很长：允许两行，而不是截掉中间的集数
                     Text(record.fileName)
                         .lineLimit(2)
-                    Spacer()
-                    HStack(spacing: 4) {
-                        Circle()
-                            .fill(statusColor(record.state))
-                            .frame(width: 7, height: 7)
-                        Text(record.stateText)
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    Spacer(minLength: AppSpacing.s)
+                    statusCapsule(record.state)
                 }
 
                 if record.state == .downloading || record.state == .paused {
                     ProgressView(value: record.progressFraction)
-                        .tint(.yellow)
+                        .tint(AppColors.accent)
                     HStack {
                         Text(Formatters.fileSize(record.downloadedBytes))
                         Text("/")
@@ -97,6 +98,16 @@ struct DownloadsView: View {
                     }
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    // 下载中：速度与剩余时间
+                    if record.state == .downloading, let transfer = model.transfers[record.id] {
+                        let speed = Formatters.speed(transfer.bytesPerSecond)
+                        if !speed.isEmpty {
+                            let remaining = transfer.remaining.map(Formatters.remaining) ?? ""
+                            Text([speed, remaining].filter { !$0.isEmpty }.joined(separator: " · "))
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
                 }
 
                 if let error = record.errorMessage {
@@ -141,6 +152,36 @@ struct DownloadsView: View {
         .padding(.vertical, 4)
     }
 
+    private var fileIcon: some View {
+        Image(systemName: "film")
+            .font(.system(size: 17, weight: .medium))
+            .foregroundStyle(.blue)
+            .frame(width: 44, height: 44)
+            .background(Color.blue.opacity(0.15), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+    }
+
+    /// 状态做成带颜色的小胶囊：下载中 / 已暂停 / 已完成 / 失败，一眼能分清。
+    private func statusCapsule(_ state: DownloadState) -> some View {
+        let color = statusColor(state)
+        return Text(stateText(state))
+            .font(.caption2.weight(.semibold))
+            .padding(.horizontal, AppSpacing.s)
+            .padding(.vertical, 2)
+            .background(color.opacity(0.15), in: Capsule())
+            .foregroundStyle(color)
+    }
+
+    private func stateText(_ state: DownloadState) -> String {
+        switch state {
+        case .queued: return "排队中"
+        case .downloading: return "下载中"
+        case .paused: return "已暂停"
+        case .completed: return "已完成"
+        case .failed: return "失败"
+        case .cancelled: return "已取消"
+        }
+    }
+
     /// 图标按钮（保留文字作为无障碍标签）。
     private func action(
         _ symbol: String,
@@ -156,7 +197,7 @@ struct DownloadsView: View {
 
     private func statusColor(_ state: DownloadState) -> Color {
         switch state {
-        case .queued, .downloading: return .yellow
+        case .queued, .downloading: return AppColors.accentText
         case .completed: return .green
         case .failed: return .red
         case .paused, .cancelled: return .gray
