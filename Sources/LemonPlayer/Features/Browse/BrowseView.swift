@@ -196,6 +196,13 @@ private struct BrowseContent: View {
                         row(for: file)
                     }
                     .buttonStyle(.plain)
+                    // 行内边距收紧：行与行之间不留大块空白
+                    .listRowInsets(EdgeInsets(
+                        top: 2,
+                        leading: AppSpacing.l,
+                        bottom: 2,
+                        trailing: AppSpacing.l
+                    ))
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         if file.isPlayable {
                             Button {
@@ -325,13 +332,13 @@ private struct BrowseContent: View {
         }
     }
 
-    /// 列表行：结构化显示——标题一行，「第 3 集 · 1080p · MKV · 1.2 GB」一行；能匹配到媒体库的视频用海报缩略图。
+    /// 列表行：结构化显示——标题最多两行，「第 3 集 · 1080p · MKV · 1.2 GB」一行。
+    /// 行高完全由内容决定：单行标题的行很紧凑，标题换行的行自然高一些。
     private func row(for file: GuangyaFile) -> some View {
-        HStack(alignment: .top, spacing: AppSpacing.m) {
+        HStack(spacing: AppSpacing.m) {
             thumbnail(for: file)
-                .padding(.top, AppSpacing.xs)
 
-            VStack(alignment: .leading, spacing: AppSpacing.xs) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(displayTitle(for: file))
                     .lineLimit(2)
                 Text(metadata(for: file))
@@ -345,23 +352,23 @@ private struct BrowseContent: View {
                 Image(systemName: "chevron.right")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
-                    .padding(.top, AppSpacing.xs + 2)
             }
         }
-        .padding(.vertical, AppSpacing.s)
+        .padding(.vertical, AppSpacing.xs)
         .contentShape(Rectangle())
     }
 
     /// 文件夹和未匹配的视频用类型图标；能匹配到媒体库的视频用番剧海报。
     @ViewBuilder
     private func thumbnail(for file: GuangyaFile) -> some View {
+        // FileIconView 自身是 36pt：外框保持一致，避免被行高压扁
         let icon = FileIconView(file: file)
-            .frame(width: 44, height: 44)
+            .frame(width: 36, height: 36)
         if !file.isFolder, let poster = model.thumbnails[file.id] {
             PosterImage(url: poster, contentMode: .fill) {
                 icon
             }
-            .frame(width: 44, height: 64)
+            .frame(width: 34, height: 50)
             .clipShape(RoundedRectangle(cornerRadius: AppRadius.tag, style: .continuous))
         } else {
             icon

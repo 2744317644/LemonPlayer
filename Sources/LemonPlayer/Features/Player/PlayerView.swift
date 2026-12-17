@@ -795,8 +795,10 @@ private struct PlayerContent: View {
         .accessibilityLabel(model.isPlaying ? "暂停" : "播放")
     }
 
+    /// 底部控制区（从上到下）：提示文字 → 主行按钮 → 次行按钮 → 时间与进度条。
+    /// 进度条放在最下面，紧贴底边；按钮行的高度不会把它顶高。
     private var bottomBar: some View {
-        VStack(spacing: AppSpacing.m) {
+        VStack(spacing: AppSpacing.s) {
             if let notice = model.subtitleNotice {
                 Text(notice)
                     .font(.footnote)
@@ -814,39 +816,6 @@ private struct PlayerContent: View {
                     .font(.footnote)
                     .foregroundStyle(.white.opacity(0.85))
                     .multilineTextAlignment(.center)
-            }
-
-            HStack(spacing: AppSpacing.m) {
-                // 按内容自适应宽度：超过 1 小时的影片显示 H:MM:SS，不会被固定宽度截断
-                Text(model.formattedPosition)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.85))
-                    .fixedSize()
-
-                PlayerProgressBar(
-                    current: model.currentTime,
-                    duration: model.duration,
-                    buffered: model.bufferedFraction,
-                    onScrubbingChanged: { scrubbing in
-                        isScrubbing = scrubbing
-                        if scrubbing {
-                            hideTask?.cancel()
-                            showControls = true
-                        } else {
-                            scheduleHide()
-                        }
-                    },
-                    onSeek: { value in
-                        model.seek(to: value)
-                        scheduleHide()
-                    }
-                )
-                .frame(height: 34)
-
-                Text(model.formattedDuration)
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.white.opacity(0.85))
-                    .fixedSize()
             }
 
             // 主行：上一集 / 快退 / 播放暂停 / 快进 / 下一集
@@ -906,9 +875,44 @@ private struct PlayerContent: View {
                 }
             }
             .foregroundStyle(.white)
+
+            // 时间与进度条：紧贴底边
+            HStack(spacing: AppSpacing.m) {
+                // 按内容自适应宽度：超过 1 小时的影片显示 H:MM:SS，不会被固定宽度截断
+                Text(model.formattedPosition)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.85))
+                    .fixedSize()
+
+                PlayerProgressBar(
+                    current: model.currentTime,
+                    duration: model.duration,
+                    buffered: model.bufferedFraction,
+                    onScrubbingChanged: { scrubbing in
+                        isScrubbing = scrubbing
+                        if scrubbing {
+                            hideTask?.cancel()
+                            showControls = true
+                        } else {
+                            scheduleHide()
+                        }
+                    },
+                    onSeek: { value in
+                        model.seek(to: value)
+                        scheduleHide()
+                    }
+                )
+                .frame(height: 28)
+
+                Text(model.formattedDuration)
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.85))
+                    .fixedSize()
+            }
         }
         .padding(.horizontal, AppSpacing.l)
-        .padding(.bottom, AppSpacing.m + AppSpacing.xs)
+        .padding(.top, AppSpacing.s)
+        .padding(.bottom, AppSpacing.xs)
     }
 
     /// 主行按钮：24pt 图标，可点区域 44pt。
@@ -937,14 +941,14 @@ private struct PlayerContent: View {
         action: @escaping () -> Void
     ) -> some View {
         Button(action: action) {
-            VStack(spacing: AppSpacing.xs) {
+            VStack(spacing: 2) {
                 Image(systemName: symbol)
-                    .font(.system(size: 18, weight: .medium))
+                    .font(.system(size: 17, weight: .medium))
                 Text(text)
                     .font(.caption2)
                     .lineLimit(1)
             }
-            .frame(minWidth: 48, minHeight: 44)
+            .frame(minWidth: 48, minHeight: 40)
             .contentShape(Rectangle())
         }
         .accessibilityLabel(accessibility)
