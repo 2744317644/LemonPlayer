@@ -739,10 +739,6 @@ private struct PlayerContent: View {
         VStack(spacing: 0) {
             topBar
             Spacer()
-            if !model.isPlaying {
-                centerPlayButton
-            }
-            Spacer(minLength: 0)
             bottomBar
         }
         .background(
@@ -761,6 +757,17 @@ private struct PlayerContent: View {
             // 手势层收不到，面板无法通过点击空白处关闭
             .allowsHitTesting(false)
         )
+        // 暂停时的播放按钮相对整个屏幕居中。上下两条控制栏的高度不同（底部有三行），
+        // 放进上面的纵向布局会被顶上去，所以单独盖在画面上。
+        .overlay {
+            GeometryReader { proxy in
+                if !model.isPlaying {
+                    centerPlayButton
+                        .frame(width: proxy.size.width, height: proxy.size.height)
+                }
+            }
+            .ignoresSafeArea()
+        }
         .opacity(showControls ? 1 : 0)
         .animation(.easeInOut(duration: 0.2), value: showControls)
         .animation(.easeInOut(duration: 0.2), value: model.isPlaying)
@@ -864,7 +871,7 @@ private struct PlayerContent: View {
         .padding(.top, AppSpacing.s)
     }
 
-    /// 画面中央的播放 / 暂停按钮（暂停时显示），白色图标，不带底色。
+    /// 画面正中的播放按钮（暂停时显示），白色图标，不带底色；位置见 `controls`。
     private var centerPlayButton: some View {
         Button {
             model.togglePlay()
