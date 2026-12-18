@@ -46,8 +46,8 @@ targets:
       path: Sources/LemonPlayer/Info.plist
       properties:
         CFBundleDisplayName: LemonPlayer
-        CFBundleShortVersionString: "2.11.1"
-        CFBundleVersion: "45"
+        CFBundleShortVersionString: "2.11.2"
+        CFBundleVersion: "46"
         UILaunchScreen: {}
         NSPhotoLibraryAddUsageDescription: 保存播放截图到相册
         UISupportedInterfaceOrientations:

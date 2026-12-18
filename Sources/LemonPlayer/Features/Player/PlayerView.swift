@@ -150,9 +150,11 @@ private enum PlayerOverlayLayout {
     /// 面板与屏幕右缘的距离
     static let panelTrailing: CGFloat = 18
     /// 面板底边与屏幕底边的距离：让开底部三行控制区
-    static let panelBottom: CGFloat = 132
+    static let panelBottom: CGFloat = 119
     /// 计算面板最大高度时预留的底部空间（比 panelBottom 多一点余量）
-    static let panelBottomReserve: CGFloat = 144
+    static let panelBottomReserve: CGFloat = 131
+    /// 底部控制区内容与屏幕底边的距离
+    static let bottomBarInset: CGFloat = 16
     /// 结尾倒计时卡片相对画面中心上移的距离：让开画面中央和底部控制区
     static let countdownCardOffset: CGFloat = -96
 }
@@ -741,6 +743,9 @@ private struct PlayerContent: View {
             Spacer()
             bottomBar
         }
+        // 底部控制区贴近屏幕底边（见 bottomBar 的下方留白），而不是停在 Home 指示条上方；
+        // 顶部与左右的安全区照旧
+        .ignoresSafeArea(.container, edges: .bottom)
         .background(
             LinearGradient(
                 stops: [
@@ -1029,7 +1034,7 @@ private struct PlayerContent: View {
         .foregroundStyle(.white)
         .padding(.horizontal, AppSpacing.l)
         .padding(.top, AppSpacing.s)
-        .padding(.bottom, AppSpacing.s)
+        .padding(.bottom, PlayerOverlayLayout.bottomBarInset)
     }
 
     /// 影片信息（如「HEVC   1080P   MKV」），来自文件名和扩展名。
