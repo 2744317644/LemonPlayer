@@ -390,7 +390,7 @@ private struct PlayerContent: View {
                     scheduleHide()
                 } label: {
                     Image(systemName: "lock.fill")
-                        .font(.system(size: 26, weight: .medium))
+                        .font(.system(size: 21, weight: .medium))
                         .foregroundStyle(.white.opacity(0.9))
                         .frame(width: 44, height: 44)
                 }
@@ -410,7 +410,7 @@ private struct PlayerContent: View {
                     dismiss()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 22, weight: .medium))
+                        .font(.system(size: 18, weight: .medium))
                         .foregroundStyle(.white)
                         .frame(width: 44, height: 44)
                 }
@@ -703,7 +703,7 @@ private struct PlayerContent: View {
                     dismiss()
                 } label: {
                     Image(systemName: "xmark")
-                        .font(.system(size: 22, weight: .medium))
+                        .font(.system(size: 18, weight: .medium))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -720,7 +720,7 @@ private struct PlayerContent: View {
                     scheduleHide()
                 } label: {
                     Image(systemName: "arrow.up.left.and.arrow.down.right")
-                        .font(.system(size: 22, weight: .medium))
+                        .font(.system(size: 18, weight: .medium))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -731,7 +731,7 @@ private struct PlayerContent: View {
                     scheduleHide()
                 } label: {
                     Image(systemName: "arrow.counterclockwise")
-                        .font(.system(size: 22, weight: .medium))
+                        .font(.system(size: 18, weight: .medium))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -748,7 +748,7 @@ private struct PlayerContent: View {
                             model.togglePiP()
                         } label: {
                             Image(systemName: "pip")
-                                .font(.system(size: 22, weight: .medium))
+                                .font(.system(size: 18, weight: .medium))
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
@@ -763,7 +763,7 @@ private struct PlayerContent: View {
                     }
                 } label: {
                     Image(systemName: "camera")
-                        .font(.system(size: 22, weight: .medium))
+                        .font(.system(size: 18, weight: .medium))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -773,7 +773,7 @@ private struct PlayerContent: View {
                     openPanel(.speed)
                 } label: {
                     Image(systemName: "speedometer")
-                        .font(.system(size: 22, weight: .medium))
+                        .font(.system(size: 18, weight: .medium))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -781,10 +781,10 @@ private struct PlayerContent: View {
             }
 
             Text(title)
-                .font(.subheadline.weight(.medium))
+                .font(.footnote.weight(.medium))
                 .lineLimit(1)
                 .foregroundStyle(.white.opacity(0.9))
-                .padding(.horizontal, 180)
+                .padding(.horizontal, 170)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, AppSpacing.l)
@@ -798,7 +798,7 @@ private struct PlayerContent: View {
             scheduleHide()
         } label: {
             Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 44, weight: .medium))
+                .font(.system(size: 34, weight: .medium))
                 .frame(width: 84, height: 84)
                 .contentShape(Rectangle())
         }
@@ -808,7 +808,7 @@ private struct PlayerContent: View {
     /// 底部控制区（从上到下）：提示文字 → 影片信息与工具按钮 → 时间与进度条 → 锁屏 / 上一集 / 播放暂停 / 下一集 / 选集。
     /// 全部是白色图标，不带底色。
     private var bottomBar: some View {
-        VStack(spacing: AppSpacing.m) {
+        VStack(spacing: AppSpacing.s + 2) {
             if let notice = model.subtitleNotice {
                 Text(notice)
                     .font(.footnote)
@@ -831,7 +831,7 @@ private struct PlayerContent: View {
             // 影片信息（左）与工具按钮（右）：音轨 / 字幕 / 字幕设置 / 更多
             HStack(spacing: AppSpacing.l) {
                 Text(mediaInfo)
-                    .font(.footnote.monospacedDigit())
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.85))
                     .lineLimit(1)
 
@@ -859,7 +859,7 @@ private struct PlayerContent: View {
             // 时间与进度条：整行宽度
             HStack(spacing: AppSpacing.m) {
                 Text(model.formattedPosition)
-                    .font(.footnote.monospacedDigit())
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.9))
                     .fixedSize()
 
@@ -884,7 +884,7 @@ private struct PlayerContent: View {
                 .frame(height: 30)
 
                 Text(model.formattedDuration)
-                    .font(.footnote.monospacedDigit())
+                    .font(.caption.monospacedDigit())
                     .foregroundStyle(.white.opacity(0.9))
                     .fixedSize()
             }
@@ -895,7 +895,7 @@ private struct PlayerContent: View {
                     withAnimation { isLocked = true; showControls = false; activePanel = nil }
                 } label: {
                     Image(systemName: "lock.open")
-                        .font(.system(size: 26, weight: .medium))
+                        .font(.system(size: 21, weight: .medium))
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
@@ -904,23 +904,23 @@ private struct PlayerContent: View {
                 Spacer()
 
                 if episodes.count > 1 {
-                    controlButton("backward.end.fill", "上一集", size: 30, enabled: hasPreviousEpisode) {
+                    controlButton("backward.end.fill", "上一集", size: 22, enabled: hasPreviousEpisode) {
                         onPreviousEpisode()
                         scheduleHide()
                     }
                     playPauseButton
-                    controlButton("forward.end.fill", "下一集", size: 30, enabled: hasNextEpisode) {
+                    controlButton("forward.end.fill", "下一集", size: 22, enabled: hasNextEpisode) {
                         onNextEpisode()
                         scheduleHide()
                     }
                 } else {
-                    controlButton("gobackward.10", "快退 10 秒", size: 30) {
+                    controlButton("gobackward.10", "快退 10 秒", size: 22) {
                         seekCount += 1
                         model.seek(to: max(0, model.currentTime - 10))
                         scheduleHide()
                     }
                     playPauseButton
-                    controlButton("goforward.10", "快进 10 秒", size: 30) {
+                    controlButton("goforward.10", "快进 10 秒", size: 22) {
                         seekCount += 1
                         model.seek(to: min(model.duration, model.currentTime + 10))
                         scheduleHide()
@@ -934,7 +934,7 @@ private struct PlayerContent: View {
                         openPanel(.episodes)
                     } label: {
                         Image(systemName: "list.bullet")
-                            .font(.system(size: 26, weight: .medium))
+                            .font(.system(size: 21, weight: .medium))
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
@@ -996,8 +996,8 @@ private struct PlayerContent: View {
             scheduleHide()
         } label: {
             Image(systemName: model.isPlaying ? "pause.fill" : "play.fill")
-                .font(.system(size: 34, weight: .medium))
-                .frame(width: 60, height: 44)
+                .font(.system(size: 26, weight: .medium))
+                .frame(width: 56, height: 44)
                 .contentShape(Rectangle())
         }
         .accessibilityLabel(model.isPlaying ? "暂停" : "播放")
@@ -1011,12 +1011,14 @@ private struct PlayerContent: View {
     ) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 18, weight: .medium))
-                .frame(width: 44, height: 44)
+                .font(.system(size: 14, weight: .medium))
+                .frame(width: 30, height: 30)
                 .background(
                     Circle()
-                        .strokeBorder(.white.opacity(0.9), lineWidth: 1.5)
+                        .strokeBorder(.white.opacity(0.9), lineWidth: 1.2)
                 )
+                // 可点区域仍不小于 44pt，只是圆圈画得小一些
+                .frame(width: 44, height: 44)
                 .contentShape(Circle())
         }
         .accessibilityLabel(accessibility)

@@ -1,8 +1,8 @@
-# LemonPlayer 交付说明（v2.10.3）
+# LemonPlayer 交付说明（v2.10.4）
 
-> 更新：2026-12-17 · 状态：**v2.10.3 已发布**（UI 设计评审的四批改版已完成，并按真机反馈调整了布局）
+> 更新：2026-12-17 · 状态：**v2.10.4 已发布**（UI 设计评审的四批改版已完成，并按真机反馈调整了布局）
 > 仓库：https://github.com/2744317644/LemonPlayer（public）
-> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.10.3
+> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.10.4
 
 ---
 
@@ -27,7 +27,7 @@ Swift / SwiftUI 原生 iOS 播放器：登录**光鸭云盘**后直接浏览、�
 | 内核/CI 调研 | `docs/tech/PLAYER_KERNEL.md`、`docs/tech/CI_BUILD.md` |
 | 安装说明 | `docs/INSTALL.md` |
 | 回归清单 | `docs/qa/REGRESSION.md` |
-| 可安装包 | GitHub Releases（v1.2.0–v2.10.3），附件未签名 IPA + SHA256 |
+| 可安装包 | GitHub Releases（v1.2.0–v2.10.4），附件未签名 IPA + SHA256 |
 | CI | `.github/workflows/build.yml`（单测 + 构建 + artifact）；`release.yml`（tag → Release） |
 
 ---
@@ -178,6 +178,11 @@ Step 0–10 全部完成，版本沿革：
 | 质量 | 7 个纯逻辑包 137 个单测（LemonMedia 50）；CI 模拟器构建与未签名 IPA 归档通过 |
 
 升级提示：升级前缓存的媒体库条目在重新扫描前做「纠正匹配」，下一次扫描后该纠正会失效（重新扫描一次即可避免）。
+
+## v2.10.4（2026-12-17）
+
+播放页按钮整体缩小，与参考界面的比例一致：顶栏图标 18pt，圆圈工具按钮的圆圈 30pt、图标 14pt，
+上一集 / 下一集 / 快退 / 快进 22pt，播放暂停 26pt，锁屏与选集 21pt；可点区域仍不小于 44pt。
 
 ## v2.10.3（2026-12-17）
 
