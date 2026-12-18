@@ -160,7 +160,12 @@ private struct BrowseContent: View {
         }
         .padding(.horizontal, AppSpacing.m)
         .padding(.vertical, AppSpacing.s)
-        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: AppRadius.card))
+        // 材质底 + 细描边：灰色底块在浅色模式下显得脏
+        .background(.thinMaterial, in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
+                .strokeBorder(.quaternary, lineWidth: 1)
+        )
         .padding(.horizontal, AppSpacing.l)
         .padding(.vertical, AppSpacing.s)
     }
@@ -208,6 +213,8 @@ private struct BrowseContent: View {
                         bottom: 2,
                         trailing: AppSpacing.l
                     ))
+                    // 文件夹行垫一层很淡的强调色，和文件行区分开
+                    .listRowBackground(file.isFolder ? AppColors.accentText.opacity(0.05) : nil)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         if file.isPlayable {
                             Button {
@@ -345,7 +352,7 @@ private struct BrowseContent: View {
         }
     }
 
-    /// 列表行：结构化显示——标题最多两行，「第 3 集 · 1080p · MKV · 1.2 GB」一行。
+    /// 列表行：结构化显示——标题最多两行，下面一行是集数胶囊和「1080p · MKV · 1.2 GB」。
     /// 行高完全由内容决定：单行标题的行很紧凑，标题换行的行自然高一些。
     private func row(for file: GuangyaFile) -> some View {
         HStack(spacing: AppSpacing.m) {
@@ -354,10 +361,21 @@ private struct BrowseContent: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(displayTitle(for: file))
                     .lineLimit(2)
-                Text(metadata(for: file))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                HStack(spacing: 6) {
+                    // 集数做成小胶囊，和后面的分辨率、格式区分开
+                    if let episode = episodeNumber(for: file) {
+                        Text("第 \(episode) 集")
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(AppColors.accentText)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 1)
+                            .background(AppColors.accentText.opacity(0.12), in: Capsule())
+                    }
+                    Text(metadata(for: file))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -374,18 +392,23 @@ private struct BrowseContent: View {
     /// 文件夹和未匹配的视频用类型图标；能匹配到媒体库的视频用番剧海报。
     @ViewBuilder
     private func thumbnail(for file: GuangyaFile) -> some View {
-        // FileIconView 自身是 36pt：外框保持一致，避免被行高压扁
+        // 海报和类型图标放在同样大小的框里（图标居中）：有海报的行和没有海报的行高度一致
         let icon = FileIconView(file: file)
-            .frame(width: 36, height: 36)
+            .frame(width: PosterThumb.row.width, height: PosterThumb.row.height)
         if !file.isFolder, let poster = model.thumbnails[file.id] {
             PosterImage(url: poster, contentMode: .fill) {
                 icon
             }
-            .frame(width: 34, height: 50)
-            .clipShape(RoundedRectangle(cornerRadius: AppRadius.tag, style: .continuous))
+            .posterThumb(PosterThumb.row)
         } else {
             icon
         }
+    }
+
+    /// 视频文件的集数（文件名里能识别出来时）。
+    private func episodeNumber(for file: GuangyaFile) -> Int? {
+        guard !file.isFolder, file.kind == .video else { return nil }
+        return MediaNameParser.detectEpisode(in: file.name)
     }
 
     /// 标题：视频文件显示解析出的作品名，而不是整串发布名（原始文件名可在长按菜单里复制）。
@@ -400,14 +423,11 @@ private struct BrowseContent: View {
         return cleaned.isEmpty ? file.name : cleaned
     }
 
-    /// 第二行：视频显示「第 3 集 · 1080p · MKV · 1.2 GB」，其他文件显示「格式 · 大小 · 时间」。
+    /// 第二行里胶囊后面的部分：视频显示「1080p · MKV · 1.2 GB」，其他文件显示「格式 · 大小 · 时间」。
     private func metadata(for file: GuangyaFile) -> String {
         let ext = (file.name as NSString).pathExtension.uppercased()
         var parts: [String] = []
         if !file.isFolder, file.kind == .video {
-            if let episode = MediaNameParser.detectEpisode(in: file.name) {
-                parts.append("第 \(episode) 集")
-            }
             if let resolution = MediaNameParser.detectResolution(in: file.name) {
                 parts.append(resolution.uppercased().replacingOccurrences(of: "P", with: "p"))
             }

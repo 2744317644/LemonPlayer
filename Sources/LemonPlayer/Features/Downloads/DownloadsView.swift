@@ -4,6 +4,7 @@ import LemonGuangya
 
 struct DownloadsView: View {
     @Environment(SessionStore.self) private var session
+    @Environment(AppNavigator.self) private var navigator
     @State private var model: DownloadsViewModel?
     @State private var playing: PlaybackQueue?
     @State private var toast: Toast?
@@ -40,6 +41,12 @@ struct DownloadsView: View {
                 Label("还没有下载", systemImage: "arrow.down.circle")
             } description: {
                 Text("在网盘文件上长按 → 选择「下载」，即可离线播放。")
+            } actions: {
+                // 空态给出出口：直接跳到网盘
+                Button("去网盘看看") {
+                    navigator.selectedTab = .browse
+                }
+                .buttonStyle(.lemonProminent)
             }
         } else {
             // 用渲染时的快照换算 id：进度更新会重排列表，按实时下标删除可能删错行
@@ -63,19 +70,18 @@ struct DownloadsView: View {
 
     private func row(_ record: DownloadRecord, model: DownloadsViewModel) -> some View {
         HStack(alignment: .top, spacing: AppSpacing.m) {
-            // 能匹配到媒体库的视频用番剧海报，否则用文件类型图标
+            // 能匹配到媒体库的视频用番剧海报，否则用文件类型图标；两者占同样大小的框，行高一致
             Group {
                 if let poster = model.thumbnails[record.id] {
                     PosterImage(url: poster, contentMode: .fill) {
-                        fileIcon
+                        Color.secondary.opacity(0.2)
                     }
-                    .frame(width: 44, height: 64)
-                    .clipShape(RoundedRectangle(cornerRadius: AppRadius.tag, style: .continuous))
+                    .posterThumb(PosterThumb.card)
                 } else {
-                    fileIcon
+                    FileIconView(kind: .video)
+                        .frame(width: PosterThumb.card.width, height: PosterThumb.card.height)
                 }
             }
-            .padding(.top, AppSpacing.xs)
 
             VStack(alignment: .leading, spacing: AppSpacing.s) {
                 HStack(alignment: .top) {
@@ -87,8 +93,11 @@ struct DownloadsView: View {
                 }
 
                 if record.state == .downloading || record.state == .paused {
-                    ProgressView(value: record.progressFraction)
-                        .tint(AppColors.accent)
+                    ThinProgressBar(
+                        fraction: record.progressFraction,
+                        thickness: 4,
+                        track: Color.secondary.opacity(0.2)
+                    )
                     HStack {
                         Text(Formatters.fileSize(record.downloadedBytes))
                         Text("/")
@@ -98,6 +107,8 @@ struct DownloadsView: View {
                     }
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+                    // 百分比和大小每秒都在变：等宽数字，不抖动
+                    .monospacedDigit()
                     // 下载中：速度与剩余时间
                     if record.state == .downloading, let transfer = model.transfers[record.id] {
                         let speed = Formatters.speed(transfer.bytesPerSecond)
@@ -106,6 +117,7 @@ struct DownloadsView: View {
                             Text([speed, remaining].filter { !$0.isEmpty }.joined(separator: " · "))
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
+                                .monospacedDigit()
                         }
                     }
                 }
@@ -152,23 +164,21 @@ struct DownloadsView: View {
         .padding(.vertical, 4)
     }
 
-    private var fileIcon: some View {
-        Image(systemName: "film")
-            .font(.system(size: 17, weight: .medium))
-            .foregroundStyle(.blue)
-            .frame(width: 44, height: 44)
-            .background(Color.blue.opacity(0.15), in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
-    }
-
-    /// 状态做成带颜色的小胶囊：下载中 / 已暂停 / 已完成 / 失败，一眼能分清。
+    /// 状态做成带颜色的小胶囊：下载中 / 已暂停 / 已完成 / 失败，一眼能分清。失败态带感叹号，隔着一段距离也能认出来。
     private func statusCapsule(_ state: DownloadState) -> some View {
         let color = statusColor(state)
-        return Text(stateText(state))
-            .font(.caption2.weight(.semibold))
-            .padding(.horizontal, AppSpacing.s)
-            .padding(.vertical, 2)
-            .background(color.opacity(0.15), in: Capsule())
-            .foregroundStyle(color)
+        return Group {
+            if state == .failed {
+                Label(stateText(state), systemImage: "exclamationmark.circle.fill")
+            } else {
+                Text(stateText(state))
+            }
+        }
+        .font(.caption2.weight(.semibold))
+        .padding(.horizontal, AppSpacing.s)
+        .padding(.vertical, 2)
+        .background(color.opacity(0.15), in: Capsule())
+        .foregroundStyle(color)
     }
 
     private func stateText(_ state: DownloadState) -> String {
@@ -192,6 +202,9 @@ struct DownloadsView: View {
         Button(role: role, action: action) {
             Label(title, systemImage: symbol)
                 .labelStyle(.iconOnly)
+                // 图标本身只有二十多点：可点区域撑到 44pt
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
         }
     }
 

@@ -18,8 +18,7 @@ struct HiddenSeriesListView: View {
                         PosterImage(url: series.coverURL.flatMap { URL(string: $0) }, contentMode: .fill) {
                             PosterPlaceholder(title: series.title)
                         }
-                        .frame(width: 30, height: 44)
-                        .clipShape(RoundedRectangle(cornerRadius: 8))
+                        .posterThumb(PosterThumb.row)
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(series.title)

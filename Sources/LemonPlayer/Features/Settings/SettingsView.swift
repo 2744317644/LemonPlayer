@@ -15,6 +15,8 @@ struct SettingsView: View {
     @State private var showClearConfirm = false
     @State private var showLogoutConfirm = false
     @State private var showClearFontsConfirm = false
+    /// 「清除缓存」点了之后再选清除哪一类
+    @State private var showClearCacheDialog = false
     /// 调低容量上限会删除已下载的视频：先确认
     @State private var pendingStorageLimitGB: Int?
     /// 当前已生效的容量上限（取消调整时恢复用）
@@ -38,10 +40,20 @@ struct SettingsView: View {
         Form {
             Section("账号") {
                 // 不直接显示账号标识，只显示登录状态，旁边是头像占位图
+                // 头像和媒体库没有海报时的占位图用同一套渐变
                 HStack(spacing: AppSpacing.m) {
-                    Image(systemName: "person.crop.circle.fill")
-                        .font(.system(size: 36))
-                        .foregroundStyle(AppColors.accentText.opacity(0.6))
+                    ZStack {
+                        LinearGradient(
+                            colors: PosterPlaceholder.colors(for: "光鸭云盘"),
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        Text("光")
+                            .font(.system(size: 17, weight: .bold))
+                            .foregroundStyle(.white.opacity(0.9))
+                    }
+                    .frame(width: 36, height: 36)
+                    .clipShape(Circle())
                     VStack(alignment: .leading, spacing: AppSpacing.xs) {
                         Text("光鸭云盘")
                         if case .loggedIn = session.state {
@@ -70,36 +82,23 @@ struct SettingsView: View {
                 }
             }
 
-            Section("存储") {
-                LabeledContent {
-                    Text(Formatters.fileSize(networkCacheBytes))
-                } label: {
-                    Label("网络缓存", systemImage: "internaldrive")
-                }
+            Section {
+                // 网络缓存与海报缓存合并成一行，点了再选清除哪一类，这一节不至于太长
                 Button {
-                    URLCache.shared.removeAllCachedResponses()
-                    networkCacheBytes = 0
+                    showClearCacheDialog = true
                 } label: {
-                    Label("清除网络缓存", systemImage: "trash")
-                }
-                LabeledContent {
-                    Text(Formatters.fileSize(posterCacheBytes))
-                } label: {
-                    Label("海报缓存", systemImage: "photo.on.rectangle")
-                }
-                Button {
-                    Task {
-                        await PosterImageLoader.shared.clearCache()
-                        posterCacheBytes = 0
+                    LabeledContent {
+                        Text(Formatters.fileSize(networkCacheBytes + posterCacheBytes))
+                            .monospacedDigit()
+                    } label: {
+                        Label("清除缓存", systemImage: "trash")
                     }
-                } label: {
-                    Label("清除海报缓存", systemImage: "photo")
                 }
-                Text("海报缓存在离线时也可显示；清除网络缓存不会删除海报。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                .disabled(networkCacheBytes + posterCacheBytes == 0)
+
                 LabeledContent {
                     Text("\(completedCount) 个 · \(Formatters.fileSize(downloadedBytes))")
+                        .monospacedDigit()
                 } label: {
                     Label("已下载", systemImage: "arrow.down.circle")
                 }
@@ -137,10 +136,10 @@ struct SettingsView: View {
                     Label("清理全部下载", systemImage: "trash")
                 }
                 .disabled(completedCount == 0)
-
-                Text("超出上限时自动清理最久未使用的已下载视频（不影响进行中的任务）。")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+            } header: {
+                Text("存储")
+            } footer: {
+                Text("缓存包含网络缓存和海报缓存。海报缓存在离线时也可显示，清除网络缓存不会删除海报。\n超出上限时自动清理最久未使用的已下载视频（不影响进行中的任务）。")
             }
 
             Section("播放与字幕") {
@@ -164,27 +163,27 @@ struct SettingsView: View {
                 SecureField("TMDB API Key", text: $tmdbKey)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                HStack {
-                    Button("保存 Key") {
-                        tmdbDefaults.set(
-                            tmdbKey.trimmingCharacters(in: .whitespacesAndNewlines),
-                            forKey: Self.tmdbKeyDefaultsKey
-                        )
-                        tmdbSaved = true
-                    }
-                    .disabled(tmdbKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    Button("清除 Key", role: .destructive) {
-                        tmdbKey = ""
-                        tmdbDefaults.removeObject(forKey: Self.tmdbKeyDefaultsKey)
-                        tmdbSaved = false
-                    }
-                    .disabled(tmdbDefaults.string(forKey: Self.tmdbKeyDefaultsKey)?.isEmpty != false)
+                    .submitLabel(.done)
+                    .onSubmit(saveTMDBKey)
+                // 保存与状态放在同一行（左边按钮、右边状态），清除是单独一行：不用把两个按钮挤在一排
+                LabeledContent {
                     if tmdbSaved {
                         Label("已保存", systemImage: "checkmark.circle.fill")
                             .font(.caption)
                             .foregroundStyle(.green)
                     }
+                } label: {
+                    Button("保存 Key", action: saveTMDBKey)
+                        .disabled(tmdbKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
+                Button(role: .destructive) {
+                    tmdbKey = ""
+                    tmdbDefaults.removeObject(forKey: Self.tmdbKeyDefaultsKey)
+                    tmdbSaved = false
+                } label: {
+                    Label("清除 Key", systemImage: "trash")
+                }
+                .disabled(tmdbDefaults.string(forKey: Self.tmdbKeyDefaultsKey)?.isEmpty != false)
                 .onChange(of: tmdbKey) { _, _ in
                     // 修改后「已保存」不再成立，直到再次点保存
                     tmdbSaved = false
@@ -207,7 +206,7 @@ struct SettingsView: View {
 
             // 调试功能只在开发者模式显示：access_token 等同于账号登录凭据，不该出现在普通用户的页面上
             if developerMode {
-                Section("调试") {
+                Section {
                     Button {
                         Task {
                             if let token = try? await session.validAccessToken() {
@@ -254,6 +253,10 @@ struct SettingsView: View {
                         versionTaps = 0
                         UserDefaults.standard.set(false, forKey: "lemonplayer.developerMode")
                     }
+                } header: {
+                    // 调试功能会暴露登录凭据：节标题用橙色提示这是非常规功能
+                    Text("调试")
+                        .foregroundStyle(.orange)
                 }
             }
 
@@ -323,6 +326,31 @@ struct SettingsView: View {
         } message: {
             Text("会有 \(evictionCount) 个已下载的视频被删除（最久没看的先删），进行中的任务不受影响。")
         }
+        .confirmationDialog("清除哪一类缓存？", isPresented: $showClearCacheDialog, titleVisibility: .visible) {
+            Button("网络缓存（\(Formatters.fileSize(networkCacheBytes))）", role: .destructive) {
+                URLCache.shared.removeAllCachedResponses()
+                networkCacheBytes = 0
+            }
+            .disabled(networkCacheBytes == 0)
+            Button("海报缓存（\(Formatters.fileSize(posterCacheBytes))）", role: .destructive) {
+                Task {
+                    await PosterImageLoader.shared.clearCache()
+                    posterCacheBytes = 0
+                }
+            }
+            .disabled(posterCacheBytes == 0)
+            Button("全部清除", role: .destructive) {
+                URLCache.shared.removeAllCachedResponses()
+                networkCacheBytes = 0
+                Task {
+                    await PosterImageLoader.shared.clearCache()
+                    posterCacheBytes = 0
+                }
+            }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("海报缓存在离线时也可以显示；清除后，相关页面下次打开时会重新下载。")
+        }
         .confirmationDialog("清除已导入的字幕字体？", isPresented: $showClearFontsConfirm, titleVisibility: .visible) {
             Button("清除", role: .destructive) {
                 SubtitleFontStore.removeAll()
@@ -332,6 +360,14 @@ struct SettingsView: View {
         } message: {
             Text("ASS 特效字幕里依赖这些字体会回退为默认字体。")
         }
+    }
+
+    private func saveTMDBKey() {
+        tmdbDefaults.set(
+            tmdbKey.trimmingCharacters(in: .whitespacesAndNewlines),
+            forKey: Self.tmdbKeyDefaultsKey
+        )
+        tmdbSaved = true
     }
 
     /// 应用容量上限：超过时自动清理最久未看的已下载视频。

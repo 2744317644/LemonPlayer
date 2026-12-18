@@ -72,8 +72,7 @@ struct SeriesMatchPickerView: View {
             PosterImage(url: subject.coverURL, contentMode: .fill) {
                 Color.secondary.opacity(0.2)
             }
-            .frame(width: 36, height: 50)
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .posterThumb(PosterThumb.row)
 
             VStack(alignment: .leading, spacing: 3) {
                 Text(subject.displayName)
@@ -87,7 +86,7 @@ struct SeriesMatchPickerView: View {
                     }
                     if let score = subject.rating?.score {
                         Label(String(format: "%.1f", score), systemImage: "star.fill")
-                            .foregroundStyle(.yellow)
+                            .foregroundStyle(AppColors.accent)
                     }
                 }
                 .font(.caption2)

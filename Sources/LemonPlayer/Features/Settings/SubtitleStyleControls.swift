@@ -112,7 +112,7 @@ struct SubtitleStyleControls: View {
             }
             .font(.subheadline)
             Slider(value: value, in: range)
-                .tint(.yellow)
+                .tint(AppColors.accent)
         }
     }
 }

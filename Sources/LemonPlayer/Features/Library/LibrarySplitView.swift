@@ -6,9 +6,9 @@ import LemonPersistence
 /// iPad（regular 宽度）媒体库分栏：左侧番剧与继续观看，右侧详情。
 /// 播放器不放进详情列：宽度和返回手势都有问题，改为全屏覆盖（见 `playerPresentation`）。
 struct LibrarySplitView: View {
-    @Environment(SessionStore.self) private var session
+    // 模型由 Tab 栏创建并放进环境：扫描状态要同时显示在 Tab 角标上
+    @Environment(LibraryViewModel.self) private var model
     @Environment(AppNavigator.self) private var navigator
-    @State private var model: LibraryViewModel?
     @State private var selection: Selection?
     @State private var showHidden = false
     @State private var matchingSeries: LibrarySeries?
@@ -28,14 +28,14 @@ struct LibrarySplitView: View {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             Button {
-                                Task { await model?.scan() }
+                                Task { await model.scan() }
                             } label: {
                                 Label("重新扫描", systemImage: "arrow.clockwise")
                             }
                             Button {
                                 showHidden = true
                             } label: {
-                                Label("已隐藏的番剧（\(model?.hiddenSeries.count ?? 0)）", systemImage: "eye.slash")
+                                Label("已隐藏的番剧（\(model.hiddenSeries.count)）", systemImage: "eye.slash")
                             }
                             Button(role: .destructive) {
                                 showClearCacheConfirm = true
@@ -45,39 +45,27 @@ struct LibrarySplitView: View {
                         } label: {
                             Image(systemName: "ellipsis.circle")
                         }
-                        .disabled(model?.phase == .scanning)
+                        .disabled(model.phase == .scanning)
                     }
                 }
         } detail: {
             detail
         }
-        .task {
-            guard model == nil else { return }
-            let created = LibraryViewModel(session: session)
-            model = created
-            await created.loadCached()
-        }
         .onAppear {
-            Task { await model?.loadRecent() }
+            Task { await model.loadRecent() }
         }
         .sheet(isPresented: $showHidden) {
-            if let model {
-                HiddenSeriesListView()
-                    .environment(model)
-            }
+            HiddenSeriesListView()
         }
         .sheet(item: $matchingSeries) { series in
-            if let model {
-                SeriesMatchPickerView(series: series)
-                    .environment(model)
-            }
+            SeriesMatchPickerView(series: series)
         }
         .confirmationDialog("清除媒体库缓存？", isPresented: $showClearCacheConfirm, titleVisibility: .visible) {
             Button("清除（保留纠正匹配的结果）", role: .destructive) {
-                Task { await model?.clearAllCaches(keepingOverrides: true) }
+                Task { await model.clearAllCaches(keepingOverrides: true) }
             }
             Button("连同纠正匹配的结果一起清除", role: .destructive) {
-                Task { await model?.clearAllCaches(keepingOverrides: false) }
+                Task { await model.clearAllCaches(keepingOverrides: false) }
             }
             Button("取消", role: .cancel) {}
         } message: {
@@ -90,49 +78,45 @@ struct LibrarySplitView: View {
 
     @ViewBuilder
     private var sidebar: some View {
-        if let model {
-            if model.series.isEmpty {
-                switch model.phase {
-                case .scanning:
-                    scanningView(model)
-                case .failed(let message):
-                    ContentUnavailableView {
-                        Label("扫描失败", systemImage: "exclamationmark.triangle")
-                    } description: {
-                        Text(message)
-                    } actions: {
-                        Button("重试") { Task { await model.scan() } }
-                    }
-                case .idle, .loaded:
-                    seriesList(model)
+        if model.series.isEmpty {
+            switch model.phase {
+            case .scanning:
+                scanningView
+            case .failed(let message):
+                ContentUnavailableView {
+                    Label("扫描失败", systemImage: "exclamationmark.triangle")
+                } description: {
+                    Text(message)
+                } actions: {
+                    Button("重试") { Task { await model.scan() } }
                 }
-            } else {
-                // 已有内容：扫描中/刷新失败都保留列表，只在顶部提示
-                seriesList(model)
-                    .safeAreaInset(edge: .top) {
-                        if model.phase == .scanning || model.scanError != nil {
-                            scanBanner(model)
-                        }
-                    }
-                    .toast($toast)
-                    .onChange(of: model.lastHiddenSeries?.id) { _, _ in
-                        guard let hidden = model.lastHiddenSeries else { return }
-                        toast = Toast(message: "已隐藏「\(hidden.title)」", actionTitle: "撤销") {
-                            model.undoHide()
-                        }
-                    }
-                    .onChange(of: toast) { _, value in
-                        if value == nil {
-                            model.dismissHideNotice()
-                        }
-                    }
+            case .idle, .loaded:
+                seriesList
             }
         } else {
-            ProgressView()
+            // 已有内容：扫描中/刷新失败都保留列表，只在顶部提示
+            seriesList
+                .safeAreaInset(edge: .top) {
+                    if model.phase == .scanning || model.scanError != nil {
+                        scanBanner
+                    }
+                }
+                .toast($toast)
+                .onChange(of: model.lastHiddenSeries?.id) { _, _ in
+                    guard let hidden = model.lastHiddenSeries else { return }
+                    toast = Toast(message: "已隐藏「\(hidden.title)」", actionTitle: "撤销") {
+                        model.undoHide()
+                    }
+                }
+                .onChange(of: toast) { _, value in
+                    if value == nil {
+                        model.dismissHideNotice()
+                    }
+                }
         }
     }
 
-    private func scanningView(_ model: LibraryViewModel) -> some View {
+    private var scanningView: some View {
         VStack(spacing: 10) {
             if let progress = model.scanProgress, progress.total > 0 {
                 ProgressView(value: Double(progress.done), total: Double(progress.total))
@@ -143,19 +127,22 @@ struct LibrarySplitView: View {
             Text(model.statusMessage ?? "扫描中…")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
+                // 「匹配中 3/12」这类数字每秒都在变：等宽才不会左右抖动
+                .monospacedDigit()
             Button("取消扫描", role: .cancel) { model.cancelScan() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     @ViewBuilder
-    private func scanBanner(_ model: LibraryViewModel) -> some View {
+    private var scanBanner: some View {
         VStack(spacing: 4) {
             if model.phase == .scanning {
                 ProgressView()
                 Text(model.statusMessage ?? "扫描中…")
                     .font(.caption)
                     .foregroundStyle(.secondary)
+                    .monospacedDigit()
                 Button("取消", role: .cancel) { model.cancelScan() }
                     .font(.caption)
             } else if let error = model.scanError {
@@ -176,15 +163,15 @@ struct LibrarySplitView: View {
         .background(.bar)
     }
 
-    private func seriesList(_ model: LibraryViewModel) -> some View {
+    private var seriesList: some View {
         List {
-            if !recentItems(model).isEmpty {
+            if !recentItems.isEmpty {
                 Section("继续观看") {
-                    ForEach(recentItems(model), id: \.fileID) { progress in
+                    ForEach(recentItems, id: \.fileID) { progress in
                         Button {
-                            playingQueue = continueWatchingQueue(for: progress, model: model)
+                            playingQueue = continueWatchingQueue(for: progress)
                         } label: {
-                            recentRow(progress, model: model)
+                            recentRow(progress)
                         }
                         .buttonStyle(.plain)
                     }
@@ -201,7 +188,7 @@ struct LibrarySplitView: View {
                         Button {
                             selection = .series(series.id)
                         } label: {
-                            seriesRow(series, model: model)
+                            seriesRow(series)
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
@@ -231,39 +218,44 @@ struct LibrarySplitView: View {
 
     @ViewBuilder
     private var detail: some View {
-        if let model {
-            switch selection {
-            case .series(let id):
-                if let series = model.series.first(where: { $0.id == id }) {
-                    NavigationStack {
-                        SeriesDetailView(series: series)
-                            .environment(model)
-                    }
-                } else {
-                    placeholder
+        switch selection {
+        case .series(let id):
+            if let series = model.series.first(where: { $0.id == id }) {
+                NavigationStack {
+                    SeriesDetailView(series: series)
+                        .environment(model)
                 }
-            case nil:
+            } else {
                 placeholder
             }
-        } else {
-            ProgressView()
+        case nil:
+            placeholder
         }
     }
 
     private var placeholder: some View {
         ContentUnavailableView {
-            Label("选择一个番剧", systemImage: "rectangle.stack")
+            // 详情列的占位页：App 图标淡化后当水印
+            if let image = AppIcon.image {
+                Image(uiImage: image)
+                    .resizable()
+                    .frame(width: 96, height: 96)
+                    .clipShape(RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous))
+                    .opacity(0.35)
+            } else {
+                Image(systemName: "rectangle.stack")
+            }
         } description: {
             Text("从左侧选择番剧查看剧集，或在「继续观看」里直接接着看。")
         }
     }
 
-    private func recentItems(_ model: LibraryViewModel) -> [PlaybackProgress] {
+    private var recentItems: [PlaybackProgress] {
         model.recent.filter { $0.fileName != nil }
     }
 
     /// 「继续观看」进入这部番的播放队列，播完当前集能接着连播。
-    private func continueWatchingQueue(for progress: PlaybackProgress, model: LibraryViewModel) -> PlaybackQueue? {
+    private func continueWatchingQueue(for progress: PlaybackProgress) -> PlaybackQueue? {
         if let target = model.continueWatchingTarget(for: progress) {
             return PlaybackQueue(
                 files: target.series.episodes.map {
@@ -287,7 +279,7 @@ struct LibrarySplitView: View {
         )
     }
 
-    private func recentRow(_ progress: PlaybackProgress, model: LibraryViewModel) -> some View {
+    private func recentRow(_ progress: PlaybackProgress) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             // 番剧名 + 集数，而不是原始文件名
             if let target = model.continueWatchingTarget(for: progress) {
@@ -301,18 +293,16 @@ struct LibrarySplitView: View {
                 Text(progress.fileName ?? "未知视频")
                     .lineLimit(1)
             }
-            ProgressView(value: progress.progressFraction)
-                .tint(.yellow)
+            ThinProgressBar(fraction: progress.progressFraction, thickness: 4, track: Color.secondary.opacity(0.2))
         }
         .padding(.vertical, 2)
     }
 
     /// 侧栏的番剧行：稍大的海报缩略图，并显示整部番的观看进度。
-    private func seriesRow(_ series: LibrarySeries, model: LibraryViewModel) -> some View {
+    private func seriesRow(_ series: LibrarySeries) -> some View {
         HStack(spacing: AppSpacing.m) {
             poster(for: series)
-                .frame(width: 44, height: 64)
-                .clipShape(RoundedRectangle(cornerRadius: AppRadius.tag))
+                .posterThumb(PosterThumb.card)
 
             VStack(alignment: .leading, spacing: AppSpacing.xs) {
                 Text(series.title)

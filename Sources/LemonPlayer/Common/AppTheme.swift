@@ -26,9 +26,45 @@ enum AppRadius {
     static let panel: CGFloat = 22
 }
 
-/// 细进度条（海报角标、剧集行、继续观看卡片共用）。
+/// 行内海报缩略图只有两档：列表行里的小图，以及侧栏、下载行里稍大的一档。
+/// 类型图标放在同样尺寸的框里居中，有海报的行和没有海报的行高度才一致。
+enum PosterThumb {
+    static let row = CGSize(width: 36, height: 52)
+    static let card = CGSize(width: 44, height: 64)
+}
+
+extension View {
+    /// 固定为海报缩略图的尺寸并裁圆角。
+    func posterThumb(_ size: CGSize) -> some View {
+        frame(width: size.width, height: size.height)
+            .clipShape(RoundedRectangle(cornerRadius: AppRadius.tag, style: .continuous))
+    }
+}
+
+/// 页面里的节标题：左边是标题，右边是说明（媒体库的「全部番剧」、详情页的「剧集」共用）。
+struct SectionHeader: View {
+    let title: String
+    var caption: String?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(title)
+                .font(.title3.bold())
+            Spacer()
+            if let caption {
+                Text(caption)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// 细进度条（海报角标、剧集行、继续观看卡片、下载行共用）。
 struct ThinProgressBar: View {
     let fraction: Double
+    /// 线条粗细：叠在图片上用默认的 3pt，列表行里用 4pt
+    var thickness: CGFloat = 3
     var color: Color = AppColors.accent
     var track: Color = Color.white.opacity(0.3)
 
@@ -42,7 +78,7 @@ struct ThinProgressBar: View {
                     .frame(width: max(proxy.size.width * min(max(fraction, 0), 1), fraction > 0 ? 3 : 0))
             }
         }
-        .frame(height: 3)
+        .frame(height: thickness)
     }
 }
 
@@ -115,6 +151,8 @@ private struct ToastModifier: ViewModifier {
                     )
                     .padding(.horizontal, AppSpacing.l)
                     .padding(.bottom, AppSpacing.l)
+                    // 出现时从下方 8pt 上浮，比单纯的淡入更容易注意到
+                    .transition(.opacity.combined(with: .offset(y: 8)))
                     .task(id: toast.id) {
                         try? await Task.sleep(for: .seconds(4))
                         if !Task.isCancelled {

@@ -17,6 +17,8 @@ struct PlayerView: View {
     @State private var model: PlayerViewModel?
     /// 用户在结尾倒计时卡片上取消了本次自动连播
     @State private var autoAdvanceCancelled = false
+    /// 文件对应的番剧海报（fileID → 海报地址）：取播放地址期间用它做模糊底图
+    @State private var thumbnails: [String: URL] = [:]
 
     init(file: GuangyaFile) {
         files = [file]
@@ -65,6 +67,7 @@ struct PlayerView: View {
                 PlayerContent(
                     model: model,
                     title: displayTitle(for: currentFile),
+                    posterURL: currentFile.flatMap { thumbnails[$0.id] },
                     fileName: currentFile?.name ?? "",
                     episodes: files,
                     currentIndex: index,
@@ -92,6 +95,9 @@ struct PlayerView: View {
         .toolbar(.hidden, for: .navigationBar)
         .toolbar(.hidden, for: .tabBar)
         .statusBarHidden(true)
+        .task {
+            thumbnails = await LibraryThumbnails.load()
+        }
         .task(id: index) {
             // 切换剧集：停用音频会话会通知其他 App 恢复播放，两集之间会听到别的声音
             autoAdvanceCancelled = false
@@ -136,6 +142,21 @@ struct PlayerView: View {
     }
 }
 
+/// 播放页浮层的布局常量（单位 pt，横屏）。
+private enum PlayerOverlayLayout {
+    /// 右侧面板的宽度；iPad 上略宽
+    static let panelWidth: CGFloat = 320
+    static let panelWidthPad: CGFloat = 380
+    /// 面板与屏幕右缘的距离
+    static let panelTrailing: CGFloat = 18
+    /// 面板底边与屏幕底边的距离：让开底部三行控制区
+    static let panelBottom: CGFloat = 132
+    /// 计算面板最大高度时预留的底部空间（比 panelBottom 多一点余量）
+    static let panelBottomReserve: CGFloat = 144
+    /// 结尾倒计时卡片相对画面中心上移的距离：让开画面中央和底部控制区
+    static let countdownCardOffset: CGFloat = -96
+}
+
 /// 播放页中间的手势提示：图标 + 文字，可以带一条进度（亮度 / 音量）。
 private struct PlayerHUD: Equatable {
     let icon: String
@@ -149,6 +170,8 @@ private struct PlayerContent: View {
     let model: PlayerViewModel
     /// 显示用的标题（「番剧名 · 第 N 集」）
     let title: String
+    /// 番剧海报：加载期间做模糊底图；没有匹配到媒体库的文件为空
+    let posterURL: URL?
     /// 原始文件名，显示在「更多」面板里
     let fileName: String
     let episodes: [GuangyaFile]
@@ -217,6 +240,12 @@ private struct PlayerContent: View {
                 .allowsHitTesting(false)
                 .offset(x: -40, y: -40)
 
+            // 取播放地址、加载失败时的底图：模糊的番剧海报（没有海报时是强调色渐变），等待期间不只是一片黑
+            if model.phase != .ready {
+                backdrop
+                    .ignoresSafeArea()
+            }
+
             // 按引擎身份决定视图身份：切集后换了内核，渲染视图必须重建才能绑定到新的播放器
             surface
                 .id(ObjectIdentifier(model.engine))
@@ -224,13 +253,16 @@ private struct PlayerContent: View {
                 .transaction { $0.animation = nil }
 
             if model.phase == .loading {
-                ProgressView("获取播放地址…")
-                    .tint(.white)
+                loadingStatus("获取播放地址…")
                 loadingBackButton
             }
 
             if case .failed(let message) = model.phase {
                 VStack(spacing: 12) {
+                    Text(title)
+                        .font(.title3.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .lineLimit(2)
                     Image(systemName: "exclamationmark.triangle")
                         .font(.largeTitle)
                     Text(message)
@@ -306,11 +338,11 @@ private struct PlayerContent: View {
                             panelCard(panel)
                                 // 面板高度不得超过屏幕减去底部留白，否则会把 ZStack 撑高、视频层跟着放大
                                 .frame(
-                                    maxHeight: max(proxy.size.height - 144, 120),
+                                    maxHeight: max(proxy.size.height - PlayerOverlayLayout.panelBottomReserve, 120),
                                     alignment: .bottomTrailing
                                 )
-                                .padding(.trailing, 18)
-                                .padding(.bottom, 132)
+                                .padding(.trailing, PlayerOverlayLayout.panelTrailing)
+                                .padding(.bottom, PlayerOverlayLayout.panelBottom)
                                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                         }
                         .transition(.opacity)
@@ -378,6 +410,43 @@ private struct PlayerContent: View {
                 model.importSubtitleFonts(urls)
             }
         }
+    }
+
+    /// 加载期间的底图：模糊的海报，或没有海报时的强调色渐变。
+    private var backdrop: some View {
+        ZStack {
+            if let posterURL {
+                PosterImage(url: posterURL, contentMode: .fill) {
+                    Color.clear
+                }
+                .clipped()
+                .blur(radius: 40)
+                .overlay(Color.black.opacity(0.5))
+            } else {
+                LinearGradient(
+                    colors: [AppColors.accentText.opacity(0.35), .black],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+        }
+    }
+
+    /// 等待画面：标题、转圈和状态文字，压在模糊底图上。
+    private func loadingStatus(_ text: String) -> some View {
+        VStack(spacing: AppSpacing.m) {
+            Text(title)
+                .font(.title3.weight(.semibold))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .padding(.horizontal, AppSpacing.xl)
+            ProgressView()
+                .tint(.white)
+            Text(text)
+                .font(.footnote)
+                .foregroundStyle(.white.opacity(0.8))
+        }
+        .foregroundStyle(.white)
     }
 
     /// 锁屏后只保留解锁按钮（VidHub 左侧锁屏）。
@@ -450,10 +519,12 @@ private struct PlayerContent: View {
             .frame(maxWidth: 360)
         }
         .padding(AppSpacing.l + AppSpacing.xs)
+        // 与右侧面板同样是深色外观的材质，画面上的浮层只有一种质感
         .background(
-            .black.opacity(0.7),
+            .ultraThinMaterial,
             in: RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous)
         )
+        .environment(\.colorScheme, .dark)
     }
 
     private var gestureLayer: some View {
@@ -534,10 +605,11 @@ private struct PlayerContent: View {
         .padding(.horizontal, AppSpacing.l)
         .padding(.vertical, AppSpacing.m)
         .background(
-            .black.opacity(0.7),
+            .ultraThinMaterial,
             in: RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
         )
-        .offset(y: -96)
+        .environment(\.colorScheme, .dark)
+        .offset(y: PlayerOverlayLayout.countdownCardOffset)
     }
 
     /// 双击快进/快退、调整亮度音量时短暂显示提示。
@@ -696,9 +768,9 @@ private struct PlayerContent: View {
 
     /// 顶栏：左边是关闭 / 画面比例 / 从头播放，中间是标题，右边是截图 / 倍速
     /// （AVPlayer 内核时还有 AirPlay 和画中画）。全部是白色图标，不带底色。
+    /// 标题只占按钮剩下的宽度：小屏横屏上先缩小字号，再截断，不会把按钮挤出屏幕。
     private var topBar: some View {
-        ZStack {
-            HStack(spacing: AppSpacing.l) {
+        HStack(spacing: AppSpacing.l) {
                 Button {
                     dismiss()
                 } label: {
@@ -737,7 +809,15 @@ private struct PlayerContent: View {
                 }
                 .accessibilityLabel("从头播放")
 
-                Spacer()
+                Text(title)
+                    .font(.footnote.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .truncationMode(.tail)
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(maxWidth: .infinity)
+                    .layoutPriority(-1)
+                .accessibilityAddTraits(.isHeader)
 
                 if model.isAVPlayerEngine {
                     AirPlayRouteView()
@@ -778,13 +858,6 @@ private struct PlayerContent: View {
                         .contentShape(Rectangle())
                 }
                 .accessibilityLabel("播放速度")
-            }
-
-            Text(title)
-                .font(.footnote.weight(.medium))
-                .lineLimit(1)
-                .foregroundStyle(.white.opacity(0.9))
-                .padding(.horizontal, 170)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, AppSpacing.l)
@@ -1032,7 +1105,7 @@ private struct PlayerContent: View {
                 panelContent(panel)
             }
         }
-        .frame(width: 320, alignment: .leading)
+        .frame(width: DeviceClass.isPad ? PlayerOverlayLayout.panelWidthPad : PlayerOverlayLayout.panelWidth, alignment: .leading)
         .padding(8)
         // 右侧面板用液态玻璃
         .glassEffect(.regular, in: RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous))
@@ -1380,9 +1453,9 @@ private struct PlayerProgressBar: View {
                         .fill(.white)
                         .frame(width: width * progress, height: 5)
 
-                    // 平时没有圆点，拖动时才出现并放大
+                    // 平时没有圆点，拖动时才出现并放大；拖动时用强调色，和画面上的白色区分开
                     Circle()
-                        .fill(.white)
+                        .fill(AppColors.accent)
                         .frame(width: 14, height: 14)
                         .opacity(dragValue == nil ? 0 : 1)
                         .scaleEffect(dragValue == nil ? 0.8 : 1.2)

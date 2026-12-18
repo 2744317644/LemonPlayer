@@ -3,10 +3,18 @@ import LemonGuangya
 
 /// 文件类型图标：圆角着色方块 + SF Symbol（Files / VidHub 风格）。
 struct FileIconView: View {
-    let file: GuangyaFile
+    let kind: FileKind
+
+    init(file: GuangyaFile) {
+        kind = file.kind
+    }
+
+    init(kind: FileKind) {
+        self.kind = kind
+    }
 
     var body: some View {
-        let style = Self.style(for: file.kind)
+        let style = Self.style(for: kind)
         Image(systemName: style.symbol)
             .font(.system(size: 17, weight: .medium))
             .foregroundStyle(style.color)

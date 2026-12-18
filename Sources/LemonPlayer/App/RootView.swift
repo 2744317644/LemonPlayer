@@ -1,4 +1,5 @@
 import SwiftUI
+import LemonDownloads
 import LemonMedia
 import LemonPlayback
 
@@ -125,8 +126,33 @@ final class AppNavigator {
     }
 }
 
+/// Tab 角标用的下载状态：直接订阅下载管理器，不依赖下载页是否打开过。
+@MainActor
+@Observable
+final class DownloadBadge {
+    /// 下载中与排队中的任务数
+    private(set) var activeCount = 0
+    @ObservationIgnored private var task: Task<Void, Never>?
+
+    func start() {
+        guard task == nil else { return }
+        let manager = DownloadManager.shared
+        task = Task { [weak self] in
+            for await records in await manager.updates() {
+                guard let self else { return }
+                activeCount = records.filter { $0.state == .downloading || $0.state == .queued }.count
+            }
+        }
+    }
+}
+
 struct MainTabView: View {
+    @Environment(SessionStore.self) private var session
     @State private var navigator = AppNavigator()
+    /// 媒体库模型由 Tab 栏创建并放进环境：扫描状态要显示在 Tab 角标上，
+    /// 而媒体库页面在第一次切到那个 Tab 之前并不存在。
+    @State private var libraryModel: LibraryViewModel?
+    @State private var downloadBadge = DownloadBadge()
 
     var body: some View {
         TabView(selection: $navigator.selectedTab) {
@@ -138,11 +164,20 @@ struct MainTabView: View {
             }
             .tag(AppTab.browse)
 
-            LibraryTabRoot()
-                .tabItem {
-                    Label("媒体库", systemImage: "rectangle.stack")
+            Group {
+                if let libraryModel {
+                    LibraryTabRoot()
+                        .environment(libraryModel)
+                } else {
+                    ProgressView()
                 }
-                .tag(AppTab.library)
+            }
+            .tabItem {
+                // 扫描中换成旋转箭头，切到别的 Tab 也能看出媒体库正在更新
+                Label("媒体库", systemImage: libraryModel?.phase == .scanning ? "arrow.clockwise" : "rectangle.stack")
+            }
+            .badge(libraryBadge)
+            .tag(AppTab.library)
 
             NavigationStack {
                 DownloadsView()
@@ -150,6 +185,8 @@ struct MainTabView: View {
             .tabItem {
                 Label("下载", systemImage: "arrow.down.circle")
             }
+            // 后台有任务在下载时，角标显示进行中的数量
+            .badge(downloadBadge.activeCount)
             .tag(AppTab.downloads)
 
             NavigationStack {
@@ -161,6 +198,20 @@ struct MainTabView: View {
             .tag(AppTab.settings)
         }
         .environment(navigator)
+        .task {
+            guard libraryModel == nil else { return }
+            let created = LibraryViewModel(session: session)
+            // 缓存读完再交给页面，避免先闪一下空状态
+            await created.loadCached()
+            libraryModel = created
+        }
+        .task { downloadBadge.start() }
+    }
+
+    /// 扫描进度百分比；总量还不知道时不显示。
+    private var libraryBadge: String? {
+        guard let progress = libraryModel?.scanProgress, progress.total > 0 else { return nil }
+        return "\(Int(Double(progress.done) / Double(progress.total) * 100))%"
     }
 }
 

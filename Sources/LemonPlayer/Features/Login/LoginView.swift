@@ -56,6 +56,8 @@ private struct LoginStatusView: View {
     let onShowWebLogin: () -> Void
 
     private var isExpired: Bool { model.phase == .expired }
+    /// 品牌图标的入场动画只在第一次出现时播放
+    @State private var brandAppeared = false
 
     var body: some View {
         ZStack {
@@ -71,8 +73,9 @@ private struct LoginStatusView: View {
                 .frame(width: 260, height: 260)
                 .blur(radius: 60)
                 .offset(x: -140, y: -260)
+            // 第二个色块用暖色（橙色），和柠檬黄同属一族；蓝色会冲淡品牌色
             Circle()
-                .fill(Color.blue.opacity(0.08))
+                .fill(Color.orange.opacity(0.08))
                 .frame(width: 220, height: 220)
                 .blur(radius: 60)
                 .offset(x: 150, y: 200)
@@ -130,6 +133,10 @@ private struct LoginStatusView: View {
                 .padding(AppSpacing.l)
             }
         }
+        .onAppear {
+            guard !brandAppeared else { return }
+            withAnimation(.spring(duration: 0.3)) { brandAppeared = true }
+        }
     }
 
     /// 品牌区：应用图标 96pt，加名称和一句话介绍。
@@ -140,6 +147,9 @@ private struct LoginStatusView: View {
                     .resizable()
                     .frame(width: 96, height: 96)
                     .clipShape(RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous))
+                    // 首屏入场：从 0.8 倍放大并淡入
+                    .scaleEffect(brandAppeared ? 1 : 0.8)
+                    .opacity(brandAppeared ? 1 : 0)
             }
             Text("LemonPlayer")
                 .font(.largeTitle.bold())
@@ -204,6 +214,9 @@ private struct LoginStatusView: View {
             QRFrameCorners(color: AppColors.accentText, length: 22, thickness: 3)
         }
         .frame(width: 208, height: 208)
+        // 浅色模式下白卡和白底几乎分不开：加一层柔和的投影和一圈细描边
+        .shadow(color: .black.opacity(0.08), radius: 16, y: 6)
+        .overlay(Rectangle().strokeBorder(.quaternary, lineWidth: 1))
     }
 
     /// 二维码有效期：二维码上方的一条细进度条（设备码默认 120 秒），比一行灰色文字更直观。

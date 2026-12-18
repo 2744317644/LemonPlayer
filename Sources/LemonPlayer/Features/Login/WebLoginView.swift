@@ -166,7 +166,7 @@ private struct WebLoginWebView: UIViewRepresentable {
         func installProgressView(on webView: WKWebView) {
             let progress = UIProgressView(progressViewStyle: .bar)
             progress.trackTintColor = .clear
-            progress.progressTintColor = .yellow
+            progress.progressTintColor = UIColor(AppColors.accent)
             progress.frame = CGRect(x: 0, y: 0, width: max(webView.bounds.width, 320), height: 2)
             progress.autoresizingMask = [.flexibleWidth]
             progress.isHidden = true

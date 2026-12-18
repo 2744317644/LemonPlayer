@@ -22,8 +22,13 @@ struct PosterPlaceholder: View {
         return Int(hash % UInt64(palettes.count))
     }
 
+    /// 某个标题对应的渐变色（其他占位图，例如设置页的账号头像，也用同一套取色）。
+    static func colors(for title: String) -> [Color] {
+        palettes[paletteIndex(for: title)]
+    }
+
     var body: some View {
-        let colors = Self.palettes[Self.paletteIndex(for: title)]
+        let colors = Self.colors(for: title)
         ZStack {
             LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing)
             Text(String(title.prefix(1)))

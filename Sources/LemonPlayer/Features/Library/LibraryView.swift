@@ -4,10 +4,12 @@ import LemonMedia
 import LemonPersistence
 
 struct LibraryView: View {
-    @Environment(SessionStore.self) private var session
+    // 模型由 Tab 栏创建并放进环境：扫描状态要同时显示在 Tab 角标上
+    @Environment(LibraryViewModel.self) private var model
     @Environment(AppNavigator.self) private var navigator
-    @State private var model: LibraryViewModel?
     @State private var showHidden = false
+    /// 继续观看卡片的尺寸：宽屏下放大一些
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     @State private var matchingSeries: LibrarySeries?
     @State private var showClearCacheConfirm = false
     @State private var playingQueue: PlaybackQueue?
@@ -16,103 +18,85 @@ struct LibraryView: View {
     @Namespace private var posterTransition
 
     var body: some View {
-        Group {
-            if let model {
-                content(model)
-            } else {
-                ProgressView()
-            }
-        }
-        .navigationTitle("媒体库")
-        .navigationBarTitleDisplayMode(.large)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    Task { await model?.scan() }
-                } label: {
-                    Image(systemName: "arrow.clockwise")
+        content
+            .navigationTitle("媒体库")
+            .navigationBarTitleDisplayMode(.large)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button {
+                        Task { await model.scan() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(model.phase == .scanning)
                 }
-                .disabled(model?.phase == .scanning)
-            }
-            // 「全部番剧」的排序方式
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    ForEach(LibraryViewModel.LibrarySort.allCases) { option in
-                        Button {
-                            model?.setSort(option)
-                        } label: {
-                            if option == model?.sort {
-                                Label(option.title, systemImage: "checkmark")
-                            } else {
-                                Text(option.title)
+                // 「全部番剧」的排序方式
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        ForEach(LibraryViewModel.LibrarySort.allCases) { option in
+                            Button {
+                                model.setSort(option)
+                            } label: {
+                                if option == model.sort {
+                                    Label(option.title, systemImage: "checkmark")
+                                } else {
+                                    Text(option.title)
+                                }
                             }
                         }
+                    } label: {
+                        Image(systemName: "arrow.up.arrow.down")
                     }
-                } label: {
-                    Image(systemName: "arrow.up.arrow.down")
+                    .accessibilityLabel("排序")
                 }
-                .accessibilityLabel("排序")
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button {
-                        Task { await model?.scan() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button {
+                            Task { await model.scan() }
+                        } label: {
+                            Label("重新扫描", systemImage: "arrow.clockwise")
+                        }
+                        Button {
+                            showHidden = true
+                        } label: {
+                            Label("已隐藏的番剧（\(model.hiddenSeries.count)）", systemImage: "eye.slash")
+                        }
+                        Button(role: .destructive) {
+                            showClearCacheConfirm = true
+                        } label: {
+                            Label("清除媒体库缓存", systemImage: "trash")
+                        }
                     } label: {
-                        Label("重新扫描", systemImage: "arrow.clockwise")
+                        Image(systemName: "ellipsis.circle")
                     }
-                    Button {
-                        showHidden = true
-                    } label: {
-                        Label("已隐藏的番剧（\(model?.hiddenSeries.count ?? 0)）", systemImage: "eye.slash")
-                    }
-                    Button(role: .destructive) {
-                        showClearCacheConfirm = true
-                    } label: {
-                        Label("清除媒体库缓存", systemImage: "trash")
-                    }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
+                    .disabled(model.phase == .scanning)
                 }
-                .disabled(model?.phase == .scanning)
             }
-        }
-        .sheet(isPresented: $showHidden) {
-            if let model {
+            .sheet(isPresented: $showHidden) {
                 HiddenSeriesListView()
-                    .environment(model)
             }
-        }
-        .sheet(item: $matchingSeries) { series in
-            if let model {
+            .sheet(item: $matchingSeries) { series in
                 SeriesMatchPickerView(series: series)
-                    .environment(model)
             }
-        }
-        // 「清除缓存」会抹掉扫描结果和匹配缓存：先确认，并让用户选择是否连同手动纠正一起清除
-        .confirmationDialog("清除媒体库缓存？", isPresented: $showClearCacheConfirm, titleVisibility: .visible) {
-            Button("清除（保留纠正匹配的结果）", role: .destructive) {
-                Task { await model?.clearAllCaches(keepingOverrides: true) }
+            // 「清除缓存」会抹掉扫描结果和匹配缓存：先确认，并让用户选择是否连同手动纠正一起清除
+            .confirmationDialog("清除媒体库缓存？", isPresented: $showClearCacheConfirm, titleVisibility: .visible) {
+                Button("清除（保留纠正匹配的结果）", role: .destructive) {
+                    Task { await model.clearAllCaches(keepingOverrides: true) }
+                }
+                Button("连同纠正匹配的结果一起清除", role: .destructive) {
+                    Task { await model.clearAllCaches(keepingOverrides: false) }
+                }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("海报墙会被清空，下次需要重新扫描。「纠正匹配」是你手动指定的结果，默认会保留。")
             }
-            Button("连同纠正匹配的结果一起清除", role: .destructive) {
-                Task { await model?.clearAllCaches(keepingOverrides: false) }
+            .onAppear {
+                Task { await model.loadRecent() }
             }
-            Button("取消", role: .cancel) {}
-        } message: {
-            Text("海报墙会被清空，下次需要重新扫描。「纠正匹配」是你手动指定的结果，默认会保留。")
-        }
-        .task {
-            guard model == nil else { return }
-            let created = LibraryViewModel(session: session)
-            model = created
-            await created.loadCached()
-        }
-        .onAppear {
-            Task { await model?.loadRecent() }
-        }
     }
 
     @ViewBuilder
-    private func content(_ model: LibraryViewModel) -> some View {
+    private var content: some View {
         switch model.phase {
         case .scanning where model.series.isEmpty:
             // 第一次扫描：还没有内容，显示整页进度
@@ -126,6 +110,8 @@ struct LibraryView: View {
                 Text(model.statusMessage ?? "扫描中…")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+                    // 「匹配中 3/12」这类数字一直在变：等宽才不会左右抖动
+                    .monospacedDigit()
                 Button("取消扫描", role: .cancel) {
                     model.cancelScan()
                 }
@@ -147,10 +133,10 @@ struct LibraryView: View {
         case .idle, .loaded, .scanning, .failed:
             // 已有海报墙：重新扫描、刷新失败都不替换整页，只在顶部显示进度或错误
             // 顶部横幅用 safeAreaInset：不遮挡海报墙的内容
-            libraryContent(model)
+            libraryContent
                 .safeAreaInset(edge: .top) {
                     if model.phase == .scanning || model.scanError != nil {
-                        scanBanner(model)
+                        scanBanner
                     }
                 }
         }
@@ -158,7 +144,7 @@ struct LibraryView: View {
 
     /// 已有内容时的扫描状态条：细进度条 + 取消；失败时显示原因 + 重试。
     @ViewBuilder
-    private func scanBanner(_ model: LibraryViewModel) -> some View {
+    private var scanBanner: some View {
         VStack(spacing: 6) {
             if model.phase == .scanning {
                 if let progress = model.scanProgress, progress.total > 0 {
@@ -171,6 +157,7 @@ struct LibraryView: View {
                     Text(model.statusMessage ?? "扫描中…")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
+                        .monospacedDigit()
                     Button("取消", role: .cancel) {
                         model.cancelScan()
                     }
@@ -200,10 +187,10 @@ struct LibraryView: View {
         .background(.bar)
     }
 
-    private func libraryContent(_ model: LibraryViewModel) -> some View {
+    private var libraryContent: some View {
         ScrollView {
             if !model.recent.isEmpty {
-                continueWatchingSection(model)
+                continueWatchingSection
             }
 
             if model.series.isEmpty {
@@ -220,14 +207,15 @@ struct LibraryView: View {
                 }
                 .padding(.top, AppSpacing.xl)
             } else {
-                sectionHeader(
-                    title: "全部番剧 · \(model.series.count)",
+                pageHeader(
+                    "全部番剧 · \(model.series.count)",
                     caption: model.lastScanAt.map { "上次扫描 " + $0.formatted(.relative(presentation: .named)) }
                 )
 
                 LazyVGrid(
                     columns: [GridItem(.adaptive(minimum: 108), spacing: AppSpacing.m, alignment: .top)],
-                    spacing: AppSpacing.xl
+                    // 行距比列距略大就够了：一屏能多露出半行，看得出可以往下滚动
+                    spacing: AppSpacing.l
                 ) {
                     ForEach(model.sortedSeries) { series in
                         NavigationLink {
@@ -261,8 +249,11 @@ struct LibraryView: View {
                 .padding(.horizontal, AppSpacing.l)
                 .padding(.top, AppSpacing.xs)
                 .padding(.bottom, AppSpacing.xl)
+                // 第一次扫描完成、海报墙出现时淡入，而不是硬切
+                .transition(.opacity.combined(with: .scale(0.98)))
             }
         }
+        .animation(.easeOut(duration: 0.25), value: model.series.isEmpty)
         .refreshable { await model.scan() }
         .playerPresentation(queue: $playingQueue)
         .toast($toast)
@@ -281,26 +272,18 @@ struct LibraryView: View {
         }
     }
 
-    private func sectionHeader(title: String, caption: String?) -> some View {
-        HStack(alignment: .firstTextBaseline) {
-            Text(title)
-                .font(.title3.bold())
-            Spacer()
-            if let caption {
-                Text(caption)
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-            }
-        }
-        .padding(.horizontal, AppSpacing.l)
-        .padding(.top, AppSpacing.s)
+    /// 页面里的节标题，带统一的左右与顶部留白。
+    private func pageHeader(_ title: String, caption: String? = nil) -> some View {
+        SectionHeader(title: title, caption: caption)
+            .padding(.horizontal, AppSpacing.l)
+            .padding(.top, AppSpacing.s)
     }
 
     // MARK: - 继续观看
 
-    private func continueWatchingSection(_ model: LibraryViewModel) -> some View {
+    private var continueWatchingSection: some View {
         VStack(alignment: .leading, spacing: AppSpacing.m) {
-            sectionHeader(title: "继续观看", caption: nil)
+            pageHeader("继续观看")
 
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: AppSpacing.m) {
@@ -356,8 +339,13 @@ struct LibraryView: View {
             ThinProgressBar(fraction: progress.progressFraction)
                 .padding(.bottom, 0)
         }
-        .frame(width: 224, height: 126)
+        .frame(width: cardSize.width, height: cardSize.height)
         .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+    }
+
+    /// 继续观看卡片的尺寸：宽屏（regular 宽度）下放大一些。
+    private var cardSize: CGSize {
+        horizontalSizeClass == .regular ? CGSize(width: 280, height: 158) : CGSize(width: 224, height: 126)
     }
 
     private func continueWatchingSubtitle(_ progress: PlaybackProgress, target: (series: LibrarySeries, index: Int)?) -> String {
@@ -412,13 +400,12 @@ struct LibraryView: View {
             .aspectRatio(2.0 / 3.0, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
             .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
-            .overlay(alignment: .topTrailing) {
-                // 一集都没看过的番剧：角上一个小圆点
+            .overlay {
+                // 一集都没看过的番剧：海报四周一圈强调色描边。
+                // 原先的 8pt 小圆点在色彩丰富的海报上几乎看不见。
                 if state?.isUnwatched != false {
-                    Circle()
-                        .fill(AppColors.accent)
-                        .frame(width: 8, height: 8)
-                        .padding(AppSpacing.s + AppSpacing.xs)
+                    RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
+                        .strokeBorder(AppColors.accent, lineWidth: 2)
                 }
             }
             .overlay(alignment: .bottom) {
@@ -458,6 +445,8 @@ struct SeriesDetailView: View {
     @State private var playerQueue: PlaybackQueue?
     /// 头部背景用的海报（模糊铺满）
     @State private var headerImage: UIImage?
+    /// 页面可视高度：头部按它自适应
+    @State private var viewportHeight: CGFloat = 320
     @State private var isSummaryExpanded = false
 
     /// 以模型里的最新数据为准：纠正匹配/恢复自动匹配后，已推入的详情页才会刷新。
@@ -493,8 +482,7 @@ struct SeriesDetailView: View {
                 .padding(.horizontal, AppSpacing.l)
                 .padding(.top, AppSpacing.l)
 
-                Text("剧集")
-                    .font(.title3.bold())
+                SectionHeader(title: "剧集")
                     .padding(.horizontal, AppSpacing.l)
                     .padding(.top, AppSpacing.xl)
                     .padding(.bottom, AppSpacing.xs)
@@ -506,6 +494,11 @@ struct SeriesDetailView: View {
                 }
             }
             .padding(.bottom, AppSpacing.xl)
+        }
+        .onGeometryChange(for: CGFloat.self) { proxy in
+            proxy.size.height
+        } action: { height in
+            viewportHeight = height
         }
         .navigationTitle(current.title)
         .navigationBarTitleDisplayMode(.inline)
@@ -585,14 +578,14 @@ struct SeriesDetailView: View {
                     }
                 }
             }
-            .frame(height: 320)
+            .frame(height: headerHeight)
             .overlay(alignment: .bottom) {
                 LinearGradient(
                     colors: [.clear, Color(.systemBackground)],
                     startPoint: .center,
                     endPoint: .bottom
                 )
-                .frame(height: 180)
+                .frame(height: headerHeight * 0.5625)
             }
 
             HStack(alignment: .bottom, spacing: AppSpacing.l) {
@@ -622,7 +615,12 @@ struct SeriesDetailView: View {
             .padding(.horizontal, AppSpacing.l)
             .padding(.bottom, AppSpacing.l)
         }
-        .frame(height: 320)
+        .frame(height: headerHeight)
+    }
+
+    /// 头部高度：小屏（如 iPhone SE）上不超过可视高度的 42%，否则会占去半屏以上。
+    private var headerHeight: CGFloat {
+        min(320, viewportHeight * 0.42)
     }
 
     private func chip(_ text: String, systemImage: String? = nil) -> some View {
@@ -636,22 +634,32 @@ struct SeriesDetailView: View {
         }
         .padding(.horizontal, AppSpacing.s)
         .padding(.vertical, AppSpacing.xs)
-        .background(Color.secondary.opacity(0.15), in: Capsule())
+        // 材质胶囊：压在深浅不一的海报底图上都能看清，不会和背景糊在一起
+        .background(.ultraThinMaterial, in: Capsule())
     }
 
     @ViewBuilder
     private var summaryBlock: some View {
         if let summary = current.summary, !summary.isEmpty {
-            VStack(alignment: .leading, spacing: AppSpacing.s) {
-                Text(summary)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(isSummaryExpanded ? nil : 3)
-                Button(isSummaryExpanded ? "收起" : "展开简介") {
-                    withAnimation { isSummaryExpanded.toggle() }
+            // 整段简介都是「展开 / 收起」的可点区域：只点小字按钮的话，命中区太小
+            Button {
+                withAnimation { isSummaryExpanded.toggle() }
+            } label: {
+                VStack(alignment: .leading, spacing: AppSpacing.s) {
+                    Text(summary)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .lineLimit(isSummaryExpanded ? nil : 3)
+                    Text(isSummaryExpanded ? "收起" : "展开简介")
+                        .font(.caption)
+                        .foregroundStyle(AppColors.accentText)
                 }
-                .font(.caption)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .accessibilityHint(isSummaryExpanded ? "收起简介" : "展开完整简介")
             .padding(.horizontal, AppSpacing.l)
             .padding(.top, AppSpacing.l)
         }
@@ -754,6 +762,8 @@ struct SeriesDetailView: View {
 }
 
 #Preview {
+    let session = SessionStore()
     NavigationStack { LibraryView() }
-        .environment(SessionStore())
+        .environment(session)
+        .environment(LibraryViewModel(session: session))
 }
