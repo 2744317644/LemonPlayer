@@ -73,6 +73,18 @@ private struct BrowseContent: View {
         .toast($toast)
         .navigationTitle(model.currentFolderName)
         .toolbar {
+            // 返回上一级放在导航栏左上角：和右边的刷新按钮一样是系统的液态玻璃按钮
+            if model.canGoUp {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        Task { await model.goUp() }
+                    } label: {
+                        Image(systemName: "chevron.backward")
+                    }
+                    .accessibilityLabel("返回上一级")
+                }
+            }
+
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     ForEach(BrowseViewModel.SortOption.allCases) { option in
@@ -184,21 +196,6 @@ private struct BrowseContent: View {
 
     private var list: some View {
         List {
-                if model.canGoUp {
-                    Button {
-                        Task { await model.goUp() }
-                    } label: {
-                        Label("返回上一级", systemImage: "chevron.backward")
-                            .foregroundStyle(.secondary)
-                    }
-                    .listRowInsets(EdgeInsets(
-                        top: 2,
-                        leading: AppSpacing.l,
-                        bottom: 2,
-                        trailing: AppSpacing.l
-                    ))
-                }
-
                 ForEach(model.visibleItems) { file in
                     Button {
                         open(file)
@@ -213,8 +210,6 @@ private struct BrowseContent: View {
                         bottom: 2,
                         trailing: AppSpacing.l
                     ))
-                    // 文件夹行垫一层很淡的强调色，和文件行区分开
-                    .listRowBackground(file.isFolder ? AppColors.accentText.opacity(0.05) : nil)
                     .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                         if file.isPlayable {
                             Button {

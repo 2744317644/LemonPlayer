@@ -400,16 +400,9 @@ struct LibraryView: View {
             .aspectRatio(2.0 / 3.0, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
             .shadow(color: .black.opacity(0.18), radius: 6, y: 3)
-            .overlay {
-                // 一集都没看过的番剧：海报四周一圈强调色描边。
-                // 原先的 8pt 小圆点在色彩丰富的海报上几乎看不见。
-                if state?.isUnwatched != false {
-                    RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous)
-                        .strokeBorder(AppColors.accent, lineWidth: 2)
-                }
-            }
             .overlay(alignment: .bottom) {
-                // 看过一部分的番剧：海报底部一条细进度
+                // 看过一部分的番剧：海报底部一条细进度。
+                // 一集都没看过的番剧不加标记（真机反馈黄色描边和小圆点都不要）
                 if let state, !state.isUnwatched {
                     ThinProgressBar(fraction: state.progressFraction)
                         .padding(.horizontal, AppSpacing.xs)

@@ -94,11 +94,35 @@ struct LibraryTabRoot: View {
     }
 }
 
-enum AppTab: Hashable {
+enum AppTab: String, Hashable {
     case browse
     case library
     case downloads
     case settings
+
+    /// 「启动页」设置的存储键
+    static let startupKey = "lemonplayer.startupTab"
+    /// 设置里可以选择作为启动页的页面
+    static let startupOptions: [AppTab] = [.browse, .library]
+
+    /// 启动时打开的页面：按设置里的「启动页」，默认是网盘。
+    static var startup: AppTab {
+        guard
+            let raw = UserDefaults.standard.string(forKey: startupKey),
+            let tab = AppTab(rawValue: raw),
+            startupOptions.contains(tab)
+        else { return .browse }
+        return tab
+    }
+
+    var title: String {
+        switch self {
+        case .browse: return "网盘"
+        case .library: return "媒体库"
+        case .downloads: return "下载"
+        case .settings: return "设置"
+        }
+    }
 }
 
 /// 「在网盘中查看」的目标目录（由网盘页消费后置空）。
@@ -115,7 +139,7 @@ struct BrowseDestination: Equatable {
 @MainActor
 @Observable
 final class AppNavigator {
-    var selectedTab: AppTab = .browse
+    var selectedTab: AppTab = AppTab.startup
     var browseDestination: BrowseDestination?
 
     /// 跳到网盘页并打开指定番剧所在的目录。

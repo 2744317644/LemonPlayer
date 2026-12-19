@@ -1,8 +1,8 @@
-# LemonPlayer 交付说明（v2.11.2）
+# LemonPlayer 交付说明（v2.12.0）
 
-> 更新：2026-12-18 · 状态：**v2.11.2 已发布**（第二轮 UI 设计评审已处理，并按真机反馈调整了播放页的布局）
+> 更新：2026-12-18 · 状态：**v2.12.0 已发布**（第二轮 UI 设计评审已处理并按真机反馈调整；新增启动页设置）
 > 仓库：https://github.com/2744317644/LemonPlayer（public）
-> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.11.2
+> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.12.0
 
 ---
 
@@ -27,7 +27,7 @@ Swift / SwiftUI 原生 iOS 播放器：登录**光鸭云盘**后直接浏览、�
 | 内核/CI 调研 | `docs/tech/PLAYER_KERNEL.md`、`docs/tech/CI_BUILD.md` |
 | 安装说明 | `docs/INSTALL.md` |
 | 回归清单 | `docs/qa/REGRESSION.md` |
-| 可安装包 | GitHub Releases（v1.2.0–v2.11.2），附件未签名 IPA + SHA256 |
+| 可安装包 | GitHub Releases（v1.2.0–v2.12.0），附件未签名 IPA + SHA256 |
 | CI | `.github/workflows/build.yml`（单测 + 构建 + artifact）；`release.yml`（tag → Release） |
 
 ---
@@ -178,6 +178,12 @@ Step 0–10 全部完成，版本沿革：
 | 质量 | 7 个纯逻辑包 137 个单测（LemonMedia 50）；CI 模拟器构建与未签名 IPA 归档通过 |
 
 升级提示：升级前缓存的媒体库条目在重新扫描前做「纠正匹配」，下一次扫描后该纠正会失效（重新扫描一次即可避免）。
+
+## v2.12.0（2026-12-18）
+
+- 新增「启动页」设置（设置页「通用」一节）：可选网盘或媒体库，下次启动 App 时打开所选页面，默认是网盘
+- 网盘页的「返回上一级」从列表第一行移到导航栏左上角，和右边的刷新按钮一样是系统的液态玻璃按钮；根目录时不显示
+- 按真机反馈去掉网盘文件列表里文件夹行的淡黄色底色，以及媒体库里没看过的番剧海报四周的黄色描边（两者都是 v2.11.0 按评审建议加的）。看过一部分的番剧仍在海报底部显示细进度条
 
 ## v2.11.2（2026-12-18）
 

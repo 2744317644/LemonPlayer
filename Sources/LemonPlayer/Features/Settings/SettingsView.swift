@@ -35,6 +35,8 @@ struct SettingsView: View {
     @State private var isTestingFile = false
     @State private var networkCacheBytes: Int64 = 0
     @State private var posterCacheBytes: Int64 = 0
+    /// 启动时打开的页面
+    @State private var startupTab = AppTab.startup
 
     var body: some View {
         Form {
@@ -80,6 +82,23 @@ struct SettingsView: View {
                 } label: {
                     Label("退出登录", systemImage: "rectangle.portrait.and.arrow.right")
                 }
+            }
+
+            Section {
+                Picker(selection: $startupTab) {
+                    ForEach(AppTab.startupOptions, id: \.self) { tab in
+                        Text(tab.title).tag(tab)
+                    }
+                } label: {
+                    Label("启动页", systemImage: "power")
+                }
+                .onChange(of: startupTab) { _, tab in
+                    UserDefaults.standard.set(tab.rawValue, forKey: AppTab.startupKey)
+                }
+            } header: {
+                Text("通用")
+            } footer: {
+                Text("下次启动 App 时打开所选页面。")
             }
 
             Section {
