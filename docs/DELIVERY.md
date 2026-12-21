@@ -1,8 +1,8 @@
-# LemonPlayer 交付说明（v2.13.0）
+# LemonPlayer 交付说明（v2.13.1）
 
-> 更新：2026-12-18 · 状态：**v2.13.0 已发布**（新增滑动调整进度与播放手势开关）
+> 更新：2026-12-21 · 状态：**v2.13.1 已发布**（番剧详情页头部重新设计）
 > 仓库：https://github.com/2744317644/LemonPlayer（public）
-> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.13.0
+> 正式包：https://github.com/2744317644/LemonPlayer/releases/tag/v2.13.1
 
 ---
 
@@ -27,7 +27,7 @@ Swift / SwiftUI 原生 iOS 播放器：登录**光鸭云盘**后直接浏览、�
 | 内核/CI 调研 | `docs/tech/PLAYER_KERNEL.md`、`docs/tech/CI_BUILD.md` |
 | 安装说明 | `docs/INSTALL.md` |
 | 回归清单 | `docs/qa/REGRESSION.md` |
-| 可安装包 | GitHub Releases（v1.2.0–v2.13.0），附件未签名 IPA + SHA256 |
+| 可安装包 | GitHub Releases（v1.2.0–v2.13.1），附件未签名 IPA + SHA256 |
 | CI | `.github/workflows/build.yml`（单测 + 构建 + artifact）；`release.yml`（tag → Release） |
 
 ---
@@ -178,6 +178,14 @@ Step 0–10 全部完成，版本沿革：
 | 质量 | 7 个纯逻辑包 137 个单测（LemonMedia 50）；CI 模拟器构建与未签名 IPA 归档通过 |
 
 升级提示：升级前缓存的媒体库条目在重新扫描前做「纠正匹配」，下一次扫描后该纠正会失效（重新扫描一次即可避免）。
+
+## v2.13.1（2026-12-21）
+
+番剧详情页头部重新设计。v2.13.0 去掉模糊底图后真机反馈页面太素，这次改为：
+
+- 海报居中放大（宽度约为页面的一半），下面是居中的标题和年份 / 集数 / 评分
+- 背景是从海报取色的渐变：取海报的平均色并调整饱和度与明暗，从顶部过渡到页面底色。
+  它是一块纯色渐变，不是模糊的海报；没有海报时用强调色
 
 ## v2.13.0（2026-12-18）
 

@@ -437,6 +437,8 @@ struct SeriesDetailView: View {
     @State private var progressByID: [String: PlaybackProgress] = [:]
     @State private var playerQueue: PlaybackQueue?
     @State private var isSummaryExpanded = false
+    /// 头部背景色：海报的环境色（没有海报时为 nil，用强调色）
+    @State private var ambientColor: Color?
 
     /// 以模型里的最新数据为准：纠正匹配/恢复自动匹配后，已推入的详情页才会刷新。
     private var current: LibrarySeries {
@@ -524,6 +526,12 @@ struct SeriesDetailView: View {
         .task(id: current) {
             hasOverride = await model.hasOverride(for: current)
             progressByID = await model.episodeProgress(for: current)
+            if let url = current.coverURL.flatMap({ URL(string: $0) }),
+               let image = await PosterImageLoader.shared.image(for: url) {
+                ambientColor = PosterColors.ambientColor(of: image)
+            } else {
+                ambientColor = nil
+            }
         }
         // 从播放器返回时刷新观看进度
         .onAppear {
@@ -534,36 +542,56 @@ struct SeriesDetailView: View {
 
     // MARK: 头部
 
-    /// 头部：左边是放大的清晰海报，右边是标题与信息标签，背景就是页面底色。
-    /// 真机反馈原来铺满头部的模糊海报看起来像一团模糊，已去掉。
+    /// 头部：居中的清晰大海报，下面是标题与信息标签；背景是从海报取色的渐变，向下过渡到页面底色。
+    /// 用的是海报的平均色，不是模糊的海报（真机反馈模糊底图像一团模糊），页面也不会显得素。
     private var header: some View {
-        HStack(alignment: .bottom, spacing: AppSpacing.l) {
+        VStack(spacing: AppSpacing.m) {
             PosterImage(url: current.coverURL.flatMap { URL(string: $0) }, contentMode: .fill) {
                 PosterPlaceholder(title: current.title)
             }
-            .frame(width: 136, height: 204)
-            .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
-            .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+            .aspectRatio(2.0 / 3.0, contentMode: .fit)
+            // 海报宽度约为页面宽度的一半，iPad 的宽屏下不超过 240pt
+            .containerRelativeFrame(.horizontal) { length, _ in
+                min(length * 0.52, 240)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: AppRadius.panel, style: .continuous))
+            .shadow(color: .black.opacity(0.28), radius: 18, y: 8)
 
-            VStack(alignment: .leading, spacing: AppSpacing.s) {
-                Text(current.title)
-                    .font(.title2.bold())
-                    .lineLimit(2)
-                HStack(spacing: AppSpacing.s) {
-                    if let year = current.year {
-                        chip(String(year))
-                    }
-                    chip("\(current.episodes.count) 集")
-                    if let score = current.score {
-                        chip(String(format: "%.1f", score), systemImage: "star.fill")
-                    }
+            Text(current.title)
+                .font(.title.bold())
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .padding(.horizontal, AppSpacing.l)
+
+            HStack(spacing: AppSpacing.s) {
+                if let year = current.year {
+                    chip(String(year))
+                }
+                chip("\(current.episodes.count) 集")
+                if let score = current.score {
+                    chip(String(format: "%.1f", score), systemImage: "star.fill")
                 }
             }
-            .padding(.bottom, AppSpacing.xs)
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, AppSpacing.l)
         .padding(.top, AppSpacing.l)
+        .padding(.bottom, AppSpacing.l)
+        .frame(maxWidth: .infinity)
+        .background(
+            LinearGradient(
+                colors: [
+                    headerTintColor.opacity(0.55),
+                    headerTintColor.opacity(0.12),
+                    Color(.systemBackground)
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+        )
+    }
+
+    /// 头部背景的颜色：海报的环境色，没有海报时用强调色。
+    private var headerTintColor: Color {
+        ambientColor ?? AppColors.accentText
     }
 
     private func chip(_ text: String, systemImage: String? = nil) -> some View {
