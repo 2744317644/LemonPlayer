@@ -436,10 +436,6 @@ struct SeriesDetailView: View {
     /// 每一集的播放进度（fileID → 进度）
     @State private var progressByID: [String: PlaybackProgress] = [:]
     @State private var playerQueue: PlaybackQueue?
-    /// 头部背景用的海报（模糊铺满）
-    @State private var headerImage: UIImage?
-    /// 页面可视高度：头部按它自适应
-    @State private var viewportHeight: CGFloat = 320
     @State private var isSummaryExpanded = false
 
     /// 以模型里的最新数据为准：纠正匹配/恢复自动匹配后，已推入的详情页才会刷新。
@@ -488,11 +484,6 @@ struct SeriesDetailView: View {
             }
             .padding(.bottom, AppSpacing.xl)
         }
-        .onGeometryChange(for: CGFloat.self) { proxy in
-            proxy.size.height
-        } action: { height in
-            viewportHeight = height
-        }
         .navigationTitle(current.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -533,7 +524,6 @@ struct SeriesDetailView: View {
         .task(id: current) {
             hasOverride = await model.hasOverride(for: current)
             progressByID = await model.episodeProgress(for: current)
-            headerImage = await loadHeaderImage()
         }
         // 从播放器返回时刷新观看进度
         .onAppear {
@@ -542,78 +532,38 @@ struct SeriesDetailView: View {
         .playerPresentation(queue: $playerQueue)
     }
 
-    private func loadHeaderImage() async -> UIImage? {
-        guard let raw = current.coverURL, let url = URL(string: raw) else { return nil }
-        return await PosterImageLoader.shared.image(for: url)
-    }
-
     // MARK: 头部
 
-    /// 大图头：海报的模糊图铺满，向下渐变到页面底色；左侧大海报，右侧标题与信息标签。
+    /// 头部：左边是放大的清晰海报，右边是标题与信息标签，背景就是页面底色。
+    /// 真机反馈原来铺满头部的模糊海报看起来像一团模糊，已去掉。
     private var header: some View {
-        ZStack(alignment: .bottom) {
-            GeometryReader { proxy in
-                Group {
-                    if let headerImage {
-                        Image(uiImage: headerImage)
-                            .resizable()
-                            .scaledToFill()
-                            .frame(width: proxy.size.width, height: proxy.size.height)
-                            .clipped()
-                            .blur(radius: 28)
-                            .overlay(Color.black.opacity(0.25))
-                    } else {
-                        LinearGradient(
-                            colors: [AppColors.accentText.opacity(0.4), AppColors.accentText.opacity(0.1)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+        HStack(alignment: .bottom, spacing: AppSpacing.l) {
+            PosterImage(url: current.coverURL.flatMap { URL(string: $0) }, contentMode: .fill) {
+                PosterPlaceholder(title: current.title)
+            }
+            .frame(width: 136, height: 204)
+            .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
+            .shadow(color: .black.opacity(0.22), radius: 10, y: 4)
+
+            VStack(alignment: .leading, spacing: AppSpacing.s) {
+                Text(current.title)
+                    .font(.title2.bold())
+                    .lineLimit(2)
+                HStack(spacing: AppSpacing.s) {
+                    if let year = current.year {
+                        chip(String(year))
+                    }
+                    chip("\(current.episodes.count) 集")
+                    if let score = current.score {
+                        chip(String(format: "%.1f", score), systemImage: "star.fill")
                     }
                 }
             }
-            .frame(height: headerHeight)
-            .overlay(alignment: .bottom) {
-                LinearGradient(
-                    colors: [.clear, Color(.systemBackground)],
-                    startPoint: .center,
-                    endPoint: .bottom
-                )
-                .frame(height: headerHeight * 0.5625)
-            }
-
-            HStack(alignment: .bottom, spacing: AppSpacing.l) {
-                PosterImage(url: current.coverURL.flatMap { URL(string: $0) }, contentMode: .fill) {
-                    PosterPlaceholder(title: current.title)
-                }
-                .frame(width: 120, height: 180)
-                .clipShape(RoundedRectangle(cornerRadius: AppRadius.card, style: .continuous))
-                .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
-
-                VStack(alignment: .leading, spacing: AppSpacing.s) {
-                    Text(current.title)
-                        .font(.title2.bold())
-                        .lineLimit(2)
-                    HStack(spacing: AppSpacing.s) {
-                        if let year = current.year {
-                            chip(String(year))
-                        }
-                        chip("\(current.episodes.count) 集")
-                        if let score = current.score {
-                            chip(String(format: "%.1f", score), systemImage: "star.fill")
-                        }
-                    }
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, AppSpacing.l)
-            .padding(.bottom, AppSpacing.l)
+            .padding(.bottom, AppSpacing.xs)
+            Spacer(minLength: 0)
         }
-        .frame(height: headerHeight)
-    }
-
-    /// 头部高度：小屏（如 iPhone SE）上不超过可视高度的 42%，否则会占去半屏以上。
-    private var headerHeight: CGFloat {
-        min(320, viewportHeight * 0.42)
+        .padding(.horizontal, AppSpacing.l)
+        .padding(.top, AppSpacing.l)
     }
 
     private func chip(_ text: String, systemImage: String? = nil) -> some View {
@@ -625,10 +575,10 @@ struct SeriesDetailView: View {
             Text(text)
                 .font(.caption)
         }
+        .foregroundStyle(.secondary)
         .padding(.horizontal, AppSpacing.s)
         .padding(.vertical, AppSpacing.xs)
-        // 材质胶囊：压在深浅不一的海报底图上都能看清，不会和背景糊在一起
-        .background(.ultraThinMaterial, in: Capsule())
+        .background(Color.secondary.opacity(0.12), in: Capsule())
     }
 
     @ViewBuilder

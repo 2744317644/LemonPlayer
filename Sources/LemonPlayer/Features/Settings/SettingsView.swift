@@ -161,6 +161,17 @@ struct SettingsView: View {
                 Text("缓存包含网络缓存和海报缓存。海报缓存在离线时也可显示，清除网络缓存不会删除海报。\n超出上限时自动清理最久未使用的已下载视频（不影响进行中的任务）。")
             }
 
+            Section {
+                playbackToggle("自动播放下一集", systemImage: "play.circle", key: PlaybackPreferences.autoPlayNextKey)
+                playbackToggle("左右滑动调整进度", systemImage: "arrow.left.and.right", key: PlaybackPreferences.swipeSeekKey)
+                playbackToggle("双击左右两侧快退 / 快进", systemImage: "hand.tap", key: PlaybackPreferences.doubleTapSkipKey)
+                playbackToggle("长按画面临时 2 倍速", systemImage: "hand.draw", key: PlaybackPreferences.longPressBoostKey)
+            } header: {
+                Text("播放")
+            } footer: {
+                Text("左右滑动调整进度：在画面上向右拖动快进、向左拖动快退，松手后跳转，拖动约 250pt 是一分钟；画面最左缘仍用于右滑退出播放页。")
+            }
+
             Section("播放与字幕") {
                 NavigationLink {
                     SubtitleStyleSettingsView()
@@ -378,6 +389,16 @@ struct SettingsView: View {
             Button("取消", role: .cancel) {}
         } message: {
             Text("ASS 特效字幕里依赖这些字体会回退为默认字体。")
+        }
+    }
+
+    /// 播放页的开关：直接读写设置，没有保存步骤。
+    private func playbackToggle(_ title: String, systemImage: String, key: String) -> some View {
+        Toggle(isOn: Binding(
+            get: { PlaybackPreferences.isEnabled(key) },
+            set: { UserDefaults.standard.set($0, forKey: key) }
+        )) {
+            Label(title, systemImage: systemImage)
         }
     }
 

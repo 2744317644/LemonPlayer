@@ -120,8 +120,9 @@ struct PlayerView: View {
             await created.start()
         }
         .onChange(of: model?.didFinish) { _, finished in
-            // 用户在倒计时卡片上点过「取消」：播完停在结束卡片上，不自动跳到下一集
-            guard finished == true, !autoAdvanceCancelled else { return }
+            // 用户在倒计时卡片上点过「取消」，或设置里关闭了自动连播：播完停在结束卡片上，不自动跳到下一集
+            guard finished == true, !autoAdvanceCancelled,
+                  PlaybackPreferences.isEnabled(PlaybackPreferences.autoPlayNextKey) else { return }
             advanceToNextEpisode()
         }
         .onDisappear {
@@ -193,6 +194,11 @@ private struct PlayerContent: View {
     @State private var hud: PlayerHUD?
     @State private var dragStartBrightness: Double?
     @State private var dragStartVolume: Float?
+    /// 本次拖动的方向：手指刚开始移动时判定，之后不再改变
+    @State private var dragAxis: DragAxis?
+    /// 拖动调整进度：按下时的播放位置，以及已经拖出的偏移（秒）
+    @State private var seekDragStart: Double?
+    @State private var seekDragDelta: Double = 0
     @State private var hideTask: Task<Void, Never>?
     /// 进入播放页之前的屏幕亮度，退出时恢复
     @State private var originalBrightness: Double?
@@ -216,9 +222,9 @@ private struct PlayerContent: View {
         var id: String { rawValue }
     }
 
-    private enum GestureSide {
-        case brightness
-        case volume
+    private enum DragAxis {
+        case horizontal
+        case vertical
     }
 
     /// 左侧边缘右滑退出播放器（导航栏已隐藏，需要自己实现返回手势）。
@@ -529,26 +535,40 @@ private struct PlayerContent: View {
         .environment(\.colorScheme, .dark)
     }
 
+    /// 手势区域：整块画面。双击分左 / 中 / 右三区（快退、播放暂停、快进）。
+    /// 拖动不分区域：左右拖动调整进度，上下拖动调整亮度（左半边）或音量（右半边）。
     private var gestureLayer: some View {
-        HStack(spacing: 0) {
-            // 左侧双击快退 + 上下滑动亮度
-            Color.clear
-                .contentShape(Rectangle())
-                .simultaneousGesture(tapZone {
-                    showHUD(PlayerHUD(icon: "gobackward.10", text: "快退 10 秒"))
-                    seekCount += 1
-                    model.seek(to: max(0, model.currentTime - 10))
-                    scheduleHide()
-                })
-                .gesture(verticalDrag(side: .brightness))
-            // 中间双击播放/暂停；长按临时 2 倍速
-            Color.clear
-                .contentShape(Rectangle())
-                .simultaneousGesture(tapZone {
-                    model.togglePlay()
-                    showControls = true
-                    scheduleHide()
-                })
+        GeometryReader { proxy in
+            HStack(spacing: 0) {
+                // 左侧双击快退
+                Color.clear
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(tapZone { skip(-10) })
+
+                centerZone
+
+                // 右侧双击快进
+                Color.clear
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(tapZone { skip(10) })
+            }
+            .contentShape(Rectangle())
+            .gesture(dragGesture(width: proxy.size.width))
+        }
+    }
+
+    /// 中间双击播放 / 暂停；长按临时 2 倍速（设置里可以关闭长按）。
+    @ViewBuilder
+    private var centerZone: some View {
+        let zone = Color.clear
+            .contentShape(Rectangle())
+            .simultaneousGesture(tapZone {
+                model.togglePlay()
+                showControls = true
+                scheduleHide()
+            })
+        if PlaybackPreferences.isEnabled(PlaybackPreferences.longPressBoostKey) {
+            zone
                 .onLongPressGesture(minimumDuration: 0.5, maximumDistance: 30) {
                     // 按满 0.5 秒才开始加速，和单击显示控制层区分开
                     model.beginRateBoost()
@@ -562,22 +582,26 @@ private struct PlayerContent: View {
                         showHUD(PlayerHUD(icon: "forward.fill", text: "\(PlaybackRates.label(model.rate)) 倍速"))
                     }
                 }
-            // 右侧双击快进 + 上下滑动音量
-            Color.clear
-                .contentShape(Rectangle())
-                .simultaneousGesture(tapZone {
-                    showHUD(PlayerHUD(icon: "goforward.10", text: "快进 10 秒"))
-                    seekCount += 1
-                    model.seek(to: min(model.duration, model.currentTime + 10))
-                    scheduleHide()
-                })
-                .gesture(verticalDrag(side: .volume))
+        } else {
+            zone
         }
+    }
+
+    /// 双击画面左 / 右两侧：快退或快进 10 秒（设置里可以关闭）。
+    private func skip(_ delta: Double) {
+        guard PlaybackPreferences.isEnabled(PlaybackPreferences.doubleTapSkipKey) else { return }
+        let backward = delta < 0
+        showHUD(PlayerHUD(icon: backward ? "gobackward.10" : "goforward.10", text: backward ? "快退 10 秒" : "快进 10 秒"))
+        seekCount += 1
+        let target = model.currentTime + delta
+        model.seek(to: backward ? max(0, target) : min(model.duration, target))
+        scheduleHide()
     }
 
     /// 距结束不足 5 秒、且还有下一集时的剩余秒数；用户取消后不再出现。
     private var nextEpisodeCountdown: Int? {
-        guard hasNextEpisode, !autoAdvanceCancelled, !model.didFinish, model.duration > 0 else { return nil }
+        guard hasNextEpisode, !autoAdvanceCancelled, !model.didFinish, model.duration > 0,
+              PlaybackPreferences.isEnabled(PlaybackPreferences.autoPlayNextKey) else { return nil }
         let remaining = model.duration - model.currentTime
         guard remaining > 0, remaining < 5 else { return nil }
         return Int(remaining.rounded(.up))
@@ -660,37 +684,100 @@ private struct PlayerContent: View {
         activePanel = panel
     }
 
-    private func verticalDrag(side: GestureSide) -> some Gesture {
+    /// 左右拖动调整进度，上下拖动调整亮度（左半边）或音量（右半边）。
+    /// 方向在手指刚开始移动时判定一次；调整进度是松手后才跳转，拖动过程中只显示将跳到的时间。
+    private func dragGesture(width: CGFloat) -> some Gesture {
         DragGesture(minimumDistance: 12)
             .onChanged { value in
-                switch side {
-                case .brightness:
-                    if dragStartBrightness == nil {
-                        dragStartBrightness = BrightnessController.value
+                // 长按倍速进行中：这是「按住不动」之后的小幅移动，不当作拖动
+                guard !isRateBoosting else { return }
+                if dragAxis == nil {
+                    let horizontal = abs(value.translation.width) > abs(value.translation.height)
+                    if horizontal {
+                        // 画面最左缘留给「右滑退出播放器」的手势；设置里关闭了滑动调整进度时也不响应
+                        guard value.startLocation.x >= 48,
+                              PlaybackPreferences.isEnabled(PlaybackPreferences.swipeSeekKey) else { return }
+                        dragAxis = .horizontal
+                        seekDragStart = model.currentTime
+                        seekDragDelta = 0
+                        // 拖动期间控制层不自动隐藏
+                        hideTask?.cancel()
+                    } else {
+                        dragAxis = .vertical
+                        if value.startLocation.x < width / 2 {
+                            dragStartBrightness = BrightnessController.value
+                        } else {
+                            // 滑杆还没创建时取不到系统音量：从中等音量起算，而不是从 0（静音）开始
+                            dragStartVolume = VolumeController.shared.value ?? 0.5
+                        }
                     }
+                }
+
+                switch dragAxis {
+                case .vertical:
                     let delta = -Double(value.translation.height) / 250
-                    let next = min(max((dragStartBrightness ?? 0.5) + delta, 0), 1)
-                    BrightnessController.set(next)
-                    hud = PlayerHUD(icon: "sun.max", text: "亮度 \(Int(next * 100))%", fraction: next)
-                case .volume:
-                    if dragStartVolume == nil {
-                        // 滑杆还没创建时取不到系统音量：从中等音量起算，而不是从 0（静音）开始
-                        dragStartVolume = VolumeController.shared.value ?? 0.5
+                    if dragStartBrightness != nil {
+                        let next = min(max((dragStartBrightness ?? 0.5) + delta, 0), 1)
+                        BrightnessController.set(next)
+                        hud = PlayerHUD(icon: "sun.max", text: "亮度 \(Int(next * 100))%", fraction: next)
+                    } else {
+                        let next = Float(min(max(delta, -1), 1))
+                        let volume = min(max((dragStartVolume ?? 0.5) + next, 0), 1)
+                        VolumeController.shared.set(volume)
+                        hud = PlayerHUD(icon: "speaker.wave.2.fill", text: "音量 \(Int(volume * 100))%", fraction: Double(volume))
                     }
-                    let delta = Float(-value.translation.height) / 250
-                    let next = min(max((dragStartVolume ?? 0.5) + delta, 0), 1)
-                    VolumeController.shared.set(next)
-                    hud = PlayerHUD(icon: "speaker.wave.2.fill", text: "音量 \(Int(next * 100))%", fraction: Double(next))
+
+                case .horizontal:
+                    // 每 1pt 对应 0.25 秒：拖动约 250pt 是一分钟
+                    let delta = Double(value.translation.width) * 0.25
+                    seekDragDelta = delta
+                    let target = min(max((seekDragStart ?? 0) + delta, 0), model.duration)
+                    let forward = delta >= 0
+                    hud = PlayerHUD(
+                        icon: forward ? "goforward" : "gobackward",
+                        text: "\(forward ? "快进" : "快退") \(Self.lengthText(delta)) · \(PlayerProgressBar.format(target))",
+                        fraction: model.duration > 0 ? target / model.duration : 0
+                    )
+
+                case nil:
+                    break
                 }
             }
             .onEnded { _ in
-                dragStartBrightness = nil
-                dragStartVolume = nil
-                Task {
-                    try? await Task.sleep(for: .milliseconds(700))
-                    withAnimation { hud = nil }
+                defer {
+                    dragAxis = nil
+                    seekDragStart = nil
+                    seekDragDelta = 0
+                }
+                switch dragAxis {
+                case .vertical:
+                    dragStartBrightness = nil
+                    dragStartVolume = nil
+                    let current = hud
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(700))
+                        // 期间没有出现新的提示才清除
+                        if hud == current { withAnimation { hud = nil } }
+                    }
+                case .horizontal:
+                    let target = min(max((seekDragStart ?? 0) + seekDragDelta, 0), model.duration)
+                    if abs(seekDragDelta) >= 1 {
+                        seekCount += 1
+                        model.seek(to: target)
+                        showHUD(PlayerHUD(icon: "clock", text: PlayerProgressBar.format(target)))
+                    }
+                    scheduleHide()
+                case nil:
+                    break
                 }
             }
+    }
+
+    /// 时长写成「32 秒」或「1 分 05 秒」。
+    private static func lengthText(_ seconds: Double) -> String {
+        let total = Int(abs(seconds).rounded())
+        if total < 60 { return "\(total) 秒" }
+        return String(format: "%d 分 %02d 秒", total / 60, total % 60)
     }
 
     @ViewBuilder
@@ -1510,7 +1597,7 @@ private struct PlayerProgressBar: View {
         .accessibilityValue("\(Int(current)) / \(Int(duration)) 秒")
     }
 
-    private static func format(_ seconds: Double) -> String {
+    fileprivate static func format(_ seconds: Double) -> String {
         let total = Int(max(0, seconds))
         if total >= 3600 {
             return String(format: "%d:%02d:%02d", total / 3600, (total % 3600) / 60, total % 60)
